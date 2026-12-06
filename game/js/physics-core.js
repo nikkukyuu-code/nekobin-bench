@@ -9,10 +9,11 @@ export const WATER_UP = 0.6;    // 基準 H から水面までの高さ
 export const AIR_GAP = 2.2;     // 猫出しの出口と水面のあいだの、見える空気のすきま
 export const SKY_PAD = 1.35;    // 画面の上端は猫出しの中心よりこれだけ上まで映す（空）
 export const BUCKET_R = 1.32;   // 見た目の猫出し（つば）の半径。幅は 2.64
-// 泳ぐ範囲は PC / モバイルで同じ。横幅は猫出しの約6倍、奥行はその数倍。
-export const PLAY_HX = BUCKET_R * 6;            // 7.92 → 全幅 15.84 ＝ 猫出し幅×6
-export const PLAY_WIDTH = PLAY_HX * 2;          // 15.84
-export const PLAY_DEPTH = PLAY_WIDTH * 3.5;     // 55.44 ＝ 横幅の 3.5 倍
+// 泳ぐ範囲は PC / モバイルで同じ。横幅は猫出しの約3倍。奥行きは 55.44 のまま。
+export const PLAY_HX = BUCKET_R * 3;            // 3.96 → 全幅 7.92 ＝ 猫出し幅×3
+export const PLAY_WIDTH = PLAY_HX * 2;          // 7.92
+export const PLAY_DEPTH = 55.44;                // 奥行きは変更しない
+export const CAM_HZ = 2.0;                      // 00:01:34 のカメラ計算で使っていた hz（泳ぐ奥行きとは別）
 export const PLAY_Z_NEAR = 3.0;                 // カメラ側（猫出しより少し手前）
 export const PLAY_Z_FAR = PLAY_Z_NEAR - PLAY_DEPTH; // -52.44 ＝ 奥へ
 export const PLAY_H = 5.2;                      // 水面までの基準高さ（水の厚さは固定）
@@ -26,7 +27,7 @@ export const bucketYOf = (H) => oceanSurface(H) + AIR_GAP - OPEN_Y;
 /** 泳ぐ範囲・猫出しの移動範囲。PC版とモバイル版で同じ（画面の縦横には合わせない）。 */
 export function worldDims(_aspect, _wide = false) {
   const hx = PLAY_HX, H = PLAY_H, zNear = PLAY_Z_NEAR, zFar = PLAY_Z_FAR;
-  return { hx, hz: (zNear - zFar) / 2, H, bx: hx - BUCKET_R, zNear, zFar };
+  return { hx, hz: CAM_HZ, H, bx: hx - BUCKET_R, zNear, zFar };
 }
 /** 水底の広さ（見た目の砂の下地）。奥へ長い。 */
 export function seabedSize(hx, _hz, zNear = PLAY_Z_NEAR, zFar = PLAY_Z_FAR) {

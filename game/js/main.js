@@ -1,13 +1,13 @@
 // ねこ瓶ベンチ — 3D ねこ注ぎベンチマーク (three.js 描画 + 猫出しからの落下と水中の泳ぎを Web Worker で計算)
 import * as THREE from './vendor/three.module.min.js';
-import { catKind, catFace, catMotion, catPhase, catScale, OPEN_R, OPEN_Y, SKY_PAD, FLOOR_Y, bucketYOf, worldDims, oceanSurface, SWIM_TYPES, swimTypeOf } from './physics-core.js?v=20261207001737';
-import { buildUnderwater } from './underwater.js?v=20261207001737';
-import { BUILD_TIME } from './version.js?v=20261207001737';
-import { kindInfo, makeFaceAtlas, makeCatGeometry, makeCatMaterial, FACES, MOTIONS, POSES, catPose } from './cats.js?v=20261207001737';
-import * as fx from './fx.js?v=20261207001737';
-import { detectDevice, isMobileLike } from './device.js?v=20261207001737';
-import * as rank from './rank.js?v=20261207001737';
-import { createPace, PACE_TARGET, PACE_FLOOR, INT_START } from './pace.js?v=20261207001737';
+import { catKind, catFace, catMotion, catPhase, catScale, OPEN_R, OPEN_Y, SKY_PAD, bucketYOf, worldDims, oceanSurface, SWIM_TYPES, swimTypeOf } from './physics-core.js?v=20261207002338';
+import { buildUnderwater } from './underwater.js?v=20261207002338';
+import { BUILD_TIME } from './version.js?v=20261207002338';
+import { kindInfo, makeFaceAtlas, makeCatGeometry, makeCatMaterial, FACES, MOTIONS, POSES, catPose } from './cats.js?v=20261207002338';
+import * as fx from './fx.js?v=20261207002338';
+import { detectDevice, isMobileLike } from './device.js?v=20261207002338';
+import * as rank from './rank.js?v=20261207002338';
+import { createPace, PACE_TARGET, PACE_FLOOR, INT_START } from './pace.js?v=20261207002338';
 
 const $ = (id) => document.getElementById(id);
 const RUN_SEC = 60;
@@ -45,7 +45,7 @@ const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: fals
 renderer.setClearColor(0x87c6ef, 1);
 renderer.shadowMap.enabled = false; // 影の描画は毎フレームの追加パス。猫出しは空中・水底は遠いので、影なしにして軽くする
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(38, 1, 0.15, 400);
+const camera = new THREE.PerspectiveCamera(38, 1, 0.1, 200);
 scene.add(new THREE.HemisphereLight(0xfff3d8, 0x0a3a58, 1.45));
 const sun = new THREE.DirectionalLight(0xfff2cc, 1.55); sun.position.set(3, 22, 6);
 sun.castShadow = false; scene.add(sun);
@@ -136,15 +136,12 @@ function resize() {
   renderer.setPixelRatio(pr);
   renderer.setSize(w, h, false);
   camera.aspect = w / h;
-  // PC もモバイルも、同じ泳ぐ範囲の横幅をフレームする（余った分は空や水底が見える）。
-  const top = bucketYOf(M.H) + SKY_PAD, bottom = FLOOR_Y - 0.85, halfW = M.hx + 0.45;
+  // アングルは 00:01:34（c295765）と同じ計算。hz は当時の 2.0（深い泳ぐ範囲の半分ではない）。
+  const top = bucketYOf(M.H) + SKY_PAD, bottom = -1.0, halfW = M.hx + 0.3;
   const cy = (top + bottom) / 2, hh = (top - bottom) / 2;
   const vt = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
-  const dist = Math.max(hh / vt, halfW / (vt * Math.max(0.35, camera.aspect))) * 1.02;
-  camera.near = 0.15; camera.far = 400;
-  camera.position.set(0, cy + dist * 0.08, dist);
-  camera.lookAt(0, cy - 0.15, 0);
-  camera.updateProjectionMatrix();
+  const dist = Math.max(hh / vt, halfW / (vt * camera.aspect) + M.hz) * 1.01;
+  camera.position.set(0, cy + dist * 0.07, dist); camera.lookAt(0, cy - 0.15, 0); camera.updateProjectionMatrix();
   const zFog0 = (M.zNear ?? 3) + ((M.zFar ?? -52) - (M.zNear ?? 3)) * 0.18;
   const zFog1 = (M.zFar ?? -52) + 1;
   const fogNear = Math.max(4, camera.position.z - zFog0);
@@ -170,7 +167,7 @@ let fpsSamples = 0, fpsSum = 0, deviceName = '判定中…', lastTick = 0, newKi
 detectDevice().then((d) => { deviceName = d; $('device-name').textContent = d; });
 
 /* ---------- physics worker ---------- */
-const worker = new Worker(new URL('./physics-worker.js?v=20261207001737', import.meta.url), { type: 'module' });
+const worker = new Worker(new URL('./physics-worker.js?v=20261207002338', import.meta.url), { type: 'module' });
 let physReady = false, physVersion = '';
 function postW(m, tr) { worker.postMessage(m, tr || []); }
 worker.onerror = (e) => { console.error('physics worker error', e.message || e); };
