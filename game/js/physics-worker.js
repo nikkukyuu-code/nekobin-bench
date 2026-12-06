@@ -2,7 +2,7 @@
 // ねこは注ぎ口から一匹ずつ出す。注ぐ間隔はメインスレッドが測った描画FPSに合わせて送ってくる。
 // 物理が実時間に遅れそうなときはこちらでも間隔を少し広げる（動きがスローモーションにならないように）。
 import RAPIER from './vendor/rapier.mjs';
-import { createSim, catKind, DT } from './physics-core.js?v=20261206220029';
+import { createSim, catKind, DT } from './physics-core.js?v=20261206222953';
 
 const RUN_MS = 60000, CHUNK_MS = 6, SNAP_MS = 16;
 let sim = null, mode = 'idle', initP = null; // idle | demo | run | settle

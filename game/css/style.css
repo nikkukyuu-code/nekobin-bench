@@ -35,8 +35,6 @@ h1 span { color: var(--or); }
 .hud-count .hud-count-l { display: block; font-size: 11px; font-weight: 700; opacity: .75; }
 .hud-count b { font-size: 34px; color: var(--or); line-height: 1; }
 .hud-count span { font-weight: 700; margin-left: 2px; }
-.hud-live { display: flex; align-items: baseline; gap: 4px; font-size: 12px; margin: 4px 0; }
-.hud-live b { font-size: 18px; color: var(--or); }
 .hud-kinds { font-size: 12px; }
 .hud-kinds small { opacity: .7; }
 .hud-time span, .hud-best span { font-size: 11px; display: block; opacity: .75; }

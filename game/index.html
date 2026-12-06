@@ -5,7 +5,7 @@
 <!--nk-autoupdate--><script>
 /* 自動更新: 新しい版が公開されたら、安全なとき（タイトル画面など・試合中でない）だけ自動で読み込み直す。記録(localStorage)には触れない。 */
 (function () {
-  var PAGE_LABEL = '2026-12-06 22:00:29';
+  var PAGE_LABEL = '2026-12-06 22:29:53';
   var URL = '/nekobin-bench/version.json', KEY = 'nkReloadFor:nekobin-bench', EVERY = 60;
   function safe() { try { return !!(document.querySelector('#screen-title.active, #screen-ranking.active') && !(document.activeElement && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName))); } catch (e) { return false; } }
   var busy = false;
@@ -33,7 +33,7 @@
   <title>ねこ瓶ベンチ β｜3D ねこベンチマーク</title>
   <meta name="description" content="1000種類のねこを開いた海に注ぐ3D物理ベンチマーク（β版）。画面が30fpsを切らない範囲で一匹ずつ高速に注ぎ、60秒の匹数を競います。落ちたねこも全部カウント。" />
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22%3E%3Ctext y=%22.9em%22 font-size=%2290%22%3E%F0%9F%90%B1%3C/text%3E%3C/svg%3E" />
-  <link rel="stylesheet" href="css/style.css?v=20261206220029" />
+  <link rel="stylesheet" href="css/style.css?v=20261206222953" />
 </head>
 <body>
   <canvas id="c"></canvas>
@@ -61,7 +61,6 @@
   <section id="screen-game" class="screen">
     <div class="hud-l panel">
       <div class="hud-count"><span class="hud-count-l">注いだ数</span><b id="hud-count">0</b><span>匹</span></div>
-      <div class="hud-live"><span>いま</span><b id="hud-live">0</b><span>匹</span></div>
       <div class="hud-kinds"><span>種類</span> <b id="hud-kinds">0/1000種</b> <small id="hud-run-kinds">今回 0種</small></div>
     </div>
     <div class="hud-r panel">
@@ -90,7 +89,6 @@
         <p class="r-mode" id="r-mode">モバイル版</p>
         <div class="r-score"><small>注いだ数</small><b id="r-score">0</b><span>匹</span></div>
         <dl>
-          <dt>いまのねこ</dt><dd id="r-live">0匹</dd>
           <dt>ベスト</dt><dd id="r-best">0匹</dd>
           <dt>種類</dt><dd id="r-kinds">0種</dd>
           <dt>平均FPS</dt><dd id="r-fps">0</dd>
@@ -122,6 +120,6 @@
     </div>
   </section>
 
-  <script type="module" src="js/main.js?v=20261206220029"></script>
+  <script type="module" src="js/main.js?v=20261206222953"></script>
 </body>
 </html>

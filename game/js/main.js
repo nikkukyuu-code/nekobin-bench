@@ -1,12 +1,12 @@
 // ねこ瓶ベンチ — 3D ねこ注ぎベンチマーク (three.js 描画 + Rapier 物理を Web Worker で全力実行)
 import * as THREE from './vendor/three.module.min.js';
-import { catKind, catFace, catMotion, catPhase, catScale, BUCKET_UP, OPEN_R, OPEN_Y, worldDims, oceanSurface } from './physics-core.js?v=20261206220029';
-import { buildUnderwater } from './underwater.js?v=20261206220029';
-import { BUILD_TIME } from './version.js?v=20261206220029';
-import { kindInfo, makeFaceAtlas, makeCatGeometry, makeCatMaterial, FACES, MOTIONS, POSES, catPose } from './cats.js?v=20261206220029';
-import * as fx from './fx.js?v=20261206220029';
-import { detectDevice, isMobileLike } from './device.js?v=20261206220029';
-import * as rank from './rank.js?v=20261206220029';
+import { catKind, catFace, catMotion, catPhase, catScale, BUCKET_UP, OPEN_R, OPEN_Y, worldDims, oceanSurface } from './physics-core.js?v=20261206222953';
+import { buildUnderwater } from './underwater.js?v=20261206222953';
+import { BUILD_TIME } from './version.js?v=20261206222953';
+import { kindInfo, makeFaceAtlas, makeCatGeometry, makeCatMaterial, FACES, MOTIONS, POSES, catPose } from './cats.js?v=20261206222953';
+import * as fx from './fx.js?v=20261206222953';
+import { detectDevice, isMobileLike } from './device.js?v=20261206222953';
+import * as rank from './rank.js?v=20261206222953';
 
 const $ = (id) => document.getElementById(id);
 const RUN_SEC = 60;
@@ -161,7 +161,7 @@ let fpsSamples = 0, fpsSum = 0, deviceName = '判定中…', lastTick = 0, newKi
 detectDevice().then((d) => { deviceName = d; $('device-name').textContent = d; });
 
 /* ---------- physics worker ---------- */
-const worker = new Worker(new URL('./physics-worker.js?v=20261206220029', import.meta.url), { type: 'module' });
+const worker = new Worker(new URL('./physics-worker.js?v=20261206222953', import.meta.url), { type: 'module' });
 let physReady = false, physVersion = '';
 function postW(m, tr) { worker.postMessage(m, tr || []); }
 worker.onerror = (e) => { console.error('physics worker error', e.message || e); };
@@ -450,7 +450,6 @@ function startCountdown() {
 
 function updateHud(left) {
   $('hud-count').textContent = poured;
-  if ($('hud-live')) $('hud-live').textContent = snapN;
   $('hud-kinds').textContent = `${dexCount}/1000種`; $('hud-run-kinds').textContent = `今回 ${runKinds.size}種`;
   $('hud-time').textContent = left.toFixed(1); $('hud-time').classList.toggle('hurry', left <= 10);
   $('hud-best').textContent = Math.max(prevBest, bestBroken ? poured : 0) + '匹';
@@ -479,7 +478,7 @@ async function finishRun() {
   const isNew = score > prevBest;
   setBest(curMode, score);
   fx.whistle(); popBanner('しゅうりょう！', 'end', 1400);
-  $('r-score').textContent = score; if ($('r-live')) $('r-live').textContent = snapN + '匹';
+  $('r-score').textContent = score;
   $('r-kinds').textContent = `${kinds}種（図鑑 ${dexCount}/1000）`; $('r-fps').textContent = avgFps + ' FPS'; $('r-device').textContent = deviceName;
   if ($('r-fps-min')) $('r-fps-min').textContent = minFps + ' FPS';
   if ($('r-fps-note')) $('r-fps-note').textContent = '画面が30fpsを切らない範囲で、一匹ずつ注いだ数です';
