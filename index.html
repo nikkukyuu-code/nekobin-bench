@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+<!--nk-autoupdate--><script>
+/* 自動更新: 新しい版が公開されたら、安全なとき（タイトル画面など・試合中でない）だけ自動で読み込み直す。記録(localStorage)には触れない。 */
+(function () {
+  var PAGE_LABEL = '2026-12-06 13:37:35';
+  var URL = '/nekobin-bench/version.json', KEY = 'nkReloadFor:nekobin-bench-top', EVERY = 0;
+  function safe() { try { return !!(true); } catch (e) { return false; } }
+  var busy = false;
+  function check() {
+    if (busy || document.visibilityState === 'hidden' || !safe()) return;
+    busy = true;
+    fetch(URL + '?_=' + Date.now(), { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (d) {
+      busy = false;
+      var v = d && d.label;
+      if (!v || v === PAGE_LABEL || !safe()) return;
+      try { if (sessionStorage.getItem(KEY) === v) return; sessionStorage.setItem(KEY, v); } catch (e) { return; }
+      var q = location.search.replace(/^\?/, '').split('&').filter(function (s) { return s && s.indexOf('r=') !== 0; }); q.push('r=' + String(v).replace(/[^0-9]/g, '')); location.replace(location.pathname + '?' + q.join('&') + location.hash);
+    }).catch(function () { busy = false; });
+  }
+  window.__nkCheckUpdate = check;
+  function start() { setTimeout(check, 1500); if (EVERY > 0) setInterval(check, EVERY * 1000); }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
+  document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') check(); });
+  window.addEventListener('pageshow', function (e) { if (e.persisted) check(); });
+})();
+</script><!--/nk-autoupdate-->
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>ねこ瓶ベンチ β｜説明・フォルダ構成</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22%3E%3Ctext y=%22.9em%22 font-size=%2290%22%3E%F0%9F%90%B1%3C/text%3E%3C/svg%3E" />
+  <style>
+    body { margin: 0; font-family: "Hiragino Maru Gothic ProN", "Hiragino Sans", "Noto Sans JP", system-ui, sans-serif; color: #4a2c17; background: linear-gradient(180deg, #fff8ee, #ffe6c7); line-height: 1.75; }
+    main { max-width: 760px; margin: 0 auto; padding: 24px 16px 60px; }
+    h1 { font-size: 34px; margin: 6px 0; } h1 span { color: #ff8a3d; }
+    .beta { display: inline-block; background: #ff5d5d; color: #fff; border-radius: 999px; padding: 2px 12px; font-weight: 800; font-size: 14px; }
+    .play { display: block; text-align: center; margin: 18px 0; padding: 16px; font-size: 22px; font-weight: 800; color: #fff; text-decoration: none; border-radius: 999px; background: linear-gradient(180deg, #ffa25a, #ff7a2a); box-shadow: 0 5px 0 #d65f17; }
+    section { background: rgba(255, 255, 255, .8); border-radius: 18px; padding: 12px 18px; margin: 14px 0; border: 2px solid #ffe0bd; }
+    h2 { font-size: 19px; margin: 6px 0; }
+    code, pre { background: #fff3e4; border-radius: 6px; padding: 1px 6px; font-size: 13px; }
+    pre { padding: 10px; overflow: auto; }
+    table { border-collapse: collapse; width: 100%; font-size: 14px; } td, th { border: 1px solid #f0d2b0; padding: 4px 8px; text-align: left; }
+    .ver { font-size: 12px; opacity: .7; }
+  </style>
+</head>
+<body>
+<main>
+  <span class="beta">β版</span>
+  <h1>ねこ瓶<span>ベンチ</span></h1>
+  <p>1000種類のねこを、画面いっぱいの瓶に上から注ぐ <b>3D物理ベンチマークゲーム</b>。制限時間60秒で、瓶に入ったねこの数を競います。端末の処理が速いほどたくさん注げます。</p>
+  <a class="play" href="./game/">▶ あそぶ（β版）</a>
+  <p class="ver">バージョン: <span id="ver">2026-12-06 13:37:35</span>（日本時間）</p>
+
+  <section>
+    <h2>あそびかた</h2>
+    <ul>
+      <li>「PC版」か「モバイル版」を選んでスタート。3・2・1・START のあと、ねこが自動で注がれます（自動注ぎは最初からON）。</li>
+      <li>バケツはドラッグ / スワイプ（PCは ←→ / A・D キーも）で左右に動かせます。注ぎながら瓶の真ん中を狙おう。</li>
+      <li>60秒後に瓶の中にいるねこの数がスコア。自己ベストを超えると派手にお祝いします。</li>
+      <li>ねこは全1000種類（模様10 × 毛色10 × アクセサリー10）。表情30種・動き30種がランダムに付きます。出会った種類は図鑑（X/1000種）に記録されます。</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>ベンチマークのしくみ（調整の前提）</h2>
+    <ul>
+      <li>物理演算: cannon-es（球の剛体、瓶は24枚の壁）。描画: three.js（全ねこを1つのInstancedMeshで描画、表情はテクスチャアトラス、動きは頂点シェーダー。新しく入ったねこだけ動かすLODつき）。</li>
+      <li>1ティック = 物理を固定1/60秒だけ1回進める。<b>1フレームに最大1ティック</b>（120Hz画面でも毎秒60ティックが上限）。</li>
+      <li><b>遅い端末の取り戻しは一切しません</b>（経過時間ぶんまとめて注いだり、物理を複数回まわしたりしない）。処理が重くてティックが進まない端末では、本当の60秒（時計の時間）のあいだに注げる数がそのまま少なくなります。古い端末では数匹〜数十匹です。</li>
+      <li>1ティックあたりの注ぐ量は、そのティックの処理時間（物理＋描画CPU）とフレーム間隔に余裕がある間だけ増え、苦しくなると減ります。</li>
+      <li>目安: 2026年末の最新スマホ（iPhone 16 Pro / Galaxy S25 / Pixel 9 Pro クラス）でモバイル版の瓶容量700匹の約70%（約490匹）、最新のハイエンドPCでPC版の瓶容量1000匹の約70%（約700匹）になるように調整。今後もっと速い端末では瓶からあふれます（あふれたねこは数に入りません）。</li>
+      <li>調整は「クラウドのXeon 1コアで物理を計測 → 最新スマホは約1.2倍、ハイエンドPCは約1.3倍速い」という仮定によるシミュレーションです。実機での結果を見て β版のあいだに調整します。</li>
+      <li>描画解像度はモバイル版が最大2倍、PC版が最大1.5倍に固定（公平のため）。</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>ランキング</h2>
+    <ul>
+      <li>モバイル版 / PC版で別々のランキング（歴代・今日）。端末名は自動判定（Android Chrome は機種名、iPhone は画面サイズから機種系統、PC/Mac は OS と GPU）。</li>
+      <li>ニックネームは「トリックハウスバトル」「スペーストリックバトル」と同じ仕組み（最大12文字、重複時は数字を付加、ランキング画面で変更）。同じサイトの他のゲームのニックネームがあれば最初の名前に使います。</li>
+      <li>サーバー: Cloudflare Worker <code>neko-bench-ranking</code>（テスト用 <code>neko-bench-ranking-test</code>）。記録は削除・改ざんできないようデータベースで保護し、毎日バックアップしています。</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>フォルダ構成</h2>
+<pre>/ (このページ)            index.html … 説明・フォルダ構成
+/version.json             公開バージョン（新しい版を自動で検出して安全なときに再読み込み）
+/game/                    ゲーム本体（プレイURL）
+  index.html
+  css/style.css
+  js/main.js              ゲーム進行・物理・ベンチマーク
+  js/cats.js              1000種のねこ・表情30・動き30（シェーダー）
+  js/rank.js              ランキング・ニックネーム
+  js/device.js            端末名の自動判定
+  js/fx.js                効果音・紙吹雪・花火
+  js/version.js           ビルド時刻
+  js/vendor/              three.js r170 / cannon-es 0.20（MITライセンス）
+/server/                  ランキングWorkerのソースとDBスキーマ・保護トリガー</pre>
+  </section>
+</main>
+</body>
+</html>

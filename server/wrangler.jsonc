@@ -1,0 +1,17 @@
+{
+  "name": "neko-bench-ranking",
+  "main": "worker.js",
+  "compatibility_date": "2026-10-01",
+  "workers_dev": true,
+  "d1_databases": [
+    { "binding": "DB", "database_name": "stb-ranking", "database_id": "ecdbefd9-bbdf-422b-be2a-285825c8db1a" }
+  ],
+  "env": {
+    "test": {
+      "name": "neko-bench-ranking-test",
+      "d1_databases": [
+        { "binding": "DB", "database_name": "stb-ranking-test", "database_id": "0a92e300-0fa7-4227-9612-eda0101e9b94" }
+      ]
+    }
+  }
+}
