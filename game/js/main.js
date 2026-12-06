@@ -1,13 +1,13 @@
 // ねこ瓶ベンチ — 3D ねこ注ぎベンチマーク (three.js 描画 + 猫出しからの落下と水中の泳ぎを Web Worker で計算)
 import * as THREE from './vendor/three.module.min.js';
-import { catKind, catFace, catMotion, catPhase, catScale, OPEN_R, OPEN_Y, SKY_PAD, bucketYOf, worldDims, oceanSurface, SWIM_TYPES, swimTypeOf } from './physics-core.js?v=20261207000134';
-import { buildUnderwater } from './underwater.js?v=20261207000134';
-import { BUILD_TIME } from './version.js?v=20261207000134';
-import { kindInfo, makeFaceAtlas, makeCatGeometry, makeCatMaterial, FACES, MOTIONS, POSES, catPose } from './cats.js?v=20261207000134';
-import * as fx from './fx.js?v=20261207000134';
-import { detectDevice, isMobileLike } from './device.js?v=20261207000134';
-import * as rank from './rank.js?v=20261207000134';
-import { createPace, PACE_TARGET, PACE_FLOOR, INT_START } from './pace.js?v=20261207000134';
+import { catKind, catFace, catMotion, catPhase, catScale, OPEN_R, OPEN_Y, SKY_PAD, FLOOR_Y, bucketYOf, worldDims, oceanSurface, SWIM_TYPES, swimTypeOf } from './physics-core.js?v=20261207001737';
+import { buildUnderwater } from './underwater.js?v=20261207001737';
+import { BUILD_TIME } from './version.js?v=20261207001737';
+import { kindInfo, makeFaceAtlas, makeCatGeometry, makeCatMaterial, FACES, MOTIONS, POSES, catPose } from './cats.js?v=20261207001737';
+import * as fx from './fx.js?v=20261207001737';
+import { detectDevice, isMobileLike } from './device.js?v=20261207001737';
+import * as rank from './rank.js?v=20261207001737';
+import { createPace, PACE_TARGET, PACE_FLOOR, INT_START } from './pace.js?v=20261207001737';
 
 const $ = (id) => document.getElementById(id);
 const RUN_SEC = 60;
@@ -45,7 +45,7 @@ const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: fals
 renderer.setClearColor(0x87c6ef, 1);
 renderer.shadowMap.enabled = false; // 影の描画は毎フレームの追加パス。猫出しは空中・水底は遠いので、影なしにして軽くする
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(38, 1, 0.1, 200);
+const camera = new THREE.PerspectiveCamera(38, 1, 0.15, 400);
 scene.add(new THREE.HemisphereLight(0xfff3d8, 0x0a3a58, 1.45));
 const sun = new THREE.DirectionalLight(0xfff2cc, 1.55); sun.position.set(3, 22, 6);
 sun.castShadow = false; scene.add(sun);
@@ -61,15 +61,14 @@ let waterY = 0, epoch = 0, snapPending = null, lookN = 0, shownN = 0, snapSwimTy
 let attrHi = null, attrLo = null;
 function buildWorld(mode, demo = false) {
   const asp = innerWidth / Math.max(1, innerHeight);
-  M = { ...MODES[mode], ...worldDims(asp, mode === 'pc') };
+  M = { ...MODES[mode], ...worldDims() };
   if (sceneRoot) { scene.remove(sceneRoot); sceneRoot.traverse((o) => { if (o.geometry && o.geometry !== catGeoHi && o.geometry !== catGeoLo) o.geometry.dispose(); }); }
   sceneRoot = new THREE.Group(); scene.add(sceneRoot);
   const { hx, hz, H } = M;
   { const sc = sun.shadow.camera, e = hx + 5; sc.left = sc.bottom = -e; sc.right = sc.top = e; sc.far = 60; sc.updateProjectionMatrix(); }
   // 上は空、中ほどに水面、下は水中（砂・岩・海藻・光の筋・泡）。水槽も囲いもない。
   scene.background = new THREE.Color(0x87c6ef);
-  scene.fog = new THREE.Fog(0xc5e8fa, 48, 130);
-  aq = buildUnderwater(sceneRoot, { hx, hz, H, r: M.r });
+  aq = buildUnderwater(sceneRoot, { hx, hz, H, r: M.r, zNear: M.zNear, zFar: M.zFar });
   waterY = oceanSurface(H);
   // 猫出し（ねこだけを出す。底の出口・傾き・左右操作はそのまま）
   bucket = new THREE.Group();
@@ -93,7 +92,7 @@ function buildWorld(mode, demo = false) {
   { const aH = makeAttrs(M.hi); catsHi = makeInst(catGeoHi, M.hi, aH); attrHi = aH; sceneRoot.add(catsHi); }
   ensureLo(1024);
   // 泳ぎ（Worker）をこのモードで作り直す
-  postW({ t: 'init', opt: { r: M.r, hx, hz, H }, demo, ep: epoch });
+  postW({ t: 'init', opt: { r: M.r, hx, hz, H, zNear: M.zNear, zFar: M.zFar }, demo, ep: epoch });
   snapN = 0; resize();
 }
 function makeInst(geo, c, attrs) {
@@ -137,12 +136,27 @@ function resize() {
   renderer.setPixelRatio(pr);
   renderer.setSize(w, h, false);
   camera.aspect = w / h;
-  // 上に空と猫出し、その下に水面、さらに下に水中と水底が見えるように（縦長のスマホも横長のPCも）。
-  const top = bucketYOf(M.H) + SKY_PAD, bottom = -1.0, halfW = M.hx + 0.3;
+  // PC もモバイルも、同じ泳ぐ範囲の横幅をフレームする（余った分は空や水底が見える）。
+  const top = bucketYOf(M.H) + SKY_PAD, bottom = FLOOR_Y - 0.85, halfW = M.hx + 0.45;
   const cy = (top + bottom) / 2, hh = (top - bottom) / 2;
   const vt = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
-  const dist = Math.max(hh / vt, halfW / (vt * camera.aspect) + M.hz) * 1.01;
-  camera.position.set(0, cy + dist * 0.07, dist); camera.lookAt(0, cy - 0.15, 0); camera.updateProjectionMatrix();
+  const dist = Math.max(hh / vt, halfW / (vt * Math.max(0.35, camera.aspect))) * 1.02;
+  camera.near = 0.15; camera.far = 400;
+  camera.position.set(0, cy + dist * 0.08, dist);
+  camera.lookAt(0, cy - 0.15, 0);
+  camera.updateProjectionMatrix();
+  const zFog0 = (M.zNear ?? 3) + ((M.zFar ?? -52) - (M.zNear ?? 3)) * 0.18;
+  const zFog1 = (M.zFar ?? -52) + 1;
+  const fogNear = Math.max(4, camera.position.z - zFog0);
+  const fogFar = Math.max(fogNear + 8, camera.position.z - zFog1);
+  if (!scene.fog) scene.fog = new THREE.Fog(0x8fbdd8, fogNear, fogFar);
+  else { scene.fog.color.set(0x8fbdd8); scene.fog.near = fogNear; scene.fog.far = fogFar; }
+  if (catMat.uniforms.fogNear) {
+    catMat.uniforms.fogColor.value.copy(scene.fog.color);
+    catMat.uniforms.fogNear.value = fogNear;
+    catMat.uniforms.fogFar.value = fogFar;
+  }
+  if (aq && aq.setFog) aq.setFog(fogNear, fogFar, scene.fog.color);
 }
 addEventListener('resize', resize);
 
@@ -156,7 +170,7 @@ let fpsSamples = 0, fpsSum = 0, deviceName = '判定中…', lastTick = 0, newKi
 detectDevice().then((d) => { deviceName = d; $('device-name').textContent = d; });
 
 /* ---------- physics worker ---------- */
-const worker = new Worker(new URL('./physics-worker.js?v=20261207000134', import.meta.url), { type: 'module' });
+const worker = new Worker(new URL('./physics-worker.js?v=20261207001737', import.meta.url), { type: 'module' });
 let physReady = false, physVersion = '';
 function postW(m, tr) { worker.postMessage(m, tr || []); }
 worker.onerror = (e) => { console.error('physics worker error', e.message || e); };
@@ -592,4 +606,4 @@ rank.fetchMe().then((r) => { if (r && r.bests) { for (const m in r.bests) setBes
 /* ---------- boot: title shows a slow demo pour ---------- */
 buildWorld(curMode, true); refreshTitle(); show('screen-title');
 requestAnimationFrame(loop);
-window.__nb = { get state() { return state; }, get poured() { return poured; }, get cats() { return snapN; }, get hi() { return catsHi ? catsHi.count : 0; }, get lo() { return catsLo ? catsLo.count : 0; }, get rate() { return catsPerSec; }, get sps() { return stepsPerSec; }, get ticks() { return totalSteps; }, get waterY() { return waterY; }, perf, get bucketRot() { return bucketRot; }, get device() { return deviceName; }, get token() { return token; }, kindInfo, get camera() { return camera; }, hideWater() { if (aq) aq.hideWater(); }, get dims() { return { hx: M.hx, hz: M.hz, H: M.H, bx: M.bx, surface: oceanSurface(M.H), bucketY: bucketYOf(M.H), openY: bucketYOf(M.H) + OPEN_Y, hi: M.hi }; }, poseOf: catPose, poses: POSES, posePreview, get fps() { return pace.fpsSmooth; }, get fpsMin() { return pace.fpsMin; }, get interval() { return pace.interval; }, get protecting() { return pace.protect; }, get paceLog() { return paceLog; }, get longTasks() { return longTasks; }, swimTypes: SWIM_TYPES.map((t) => t.name), swimTypeOf, get catPose() { return snapPending; }, get falling() { return fallingNow; }, get liveCap() { return pace.liveCap; }, get resScale() { return resScale; }, get pixelRatio() { return lastPr; }, poke(m) { postW(m); }, holdPace(interval, liveCap) { paceHold = { interval, liveCap }; postW({ t: 'pace', interval, liveCap }); }, releasePace() { paceHold = null; } };
+window.__nb = { get state() { return state; }, get poured() { return poured; }, get cats() { return snapN; }, get hi() { return catsHi ? catsHi.count : 0; }, get lo() { return catsLo ? catsLo.count : 0; }, get rate() { return catsPerSec; }, get sps() { return stepsPerSec; }, get ticks() { return totalSteps; }, get waterY() { return waterY; }, perf, get bucketRot() { return bucketRot; }, get device() { return deviceName; }, get token() { return token; }, kindInfo, get camera() { return camera; }, hideWater() { if (aq) aq.hideWater(); }, get dims() { return { hx: M.hx, hz: M.hz, H: M.H, bx: M.bx, zNear: M.zNear, zFar: M.zFar, width: M.hx * 2, depth: (M.zNear ?? 0) - (M.zFar ?? 0), surface: oceanSurface(M.H), bucketY: bucketYOf(M.H), openY: bucketYOf(M.H) + OPEN_Y, hi: M.hi }; }, poseOf: catPose, poses: POSES, posePreview, get fps() { return pace.fpsSmooth; }, get fpsMin() { return pace.fpsMin; }, get interval() { return pace.interval; }, get protecting() { return pace.protect; }, get paceLog() { return paceLog; }, get longTasks() { return longTasks; }, swimTypes: SWIM_TYPES.map((t) => t.name), swimTypeOf, get catPose() { return snapPending; }, get falling() { return fallingNow; }, get liveCap() { return pace.liveCap; }, get resScale() { return resScale; }, get pixelRatio() { return lastPr; }, poke(m) { postW(m); }, holdPace(interval, liveCap) { paceHold = { interval, liveCap }; postW({ t: 'pace', interval, liveCap }); }, releasePace() { paceHold = null; } };

@@ -8,6 +8,14 @@ export const OPEN_Y = -0.8;     // 出口のローカル高さ
 export const WATER_UP = 0.6;    // 基準 H から水面までの高さ
 export const AIR_GAP = 2.2;     // 猫出しの出口と水面のあいだの、見える空気のすきま
 export const SKY_PAD = 1.35;    // 画面の上端は猫出しの中心よりこれだけ上まで映す（空）
+export const BUCKET_R = 1.32;   // 見た目の猫出し（つば）の半径。幅は 2.64
+// 泳ぐ範囲は PC / モバイルで同じ。横幅は猫出しの約6倍、奥行はその数倍。
+export const PLAY_HX = BUCKET_R * 6;            // 7.92 → 全幅 15.84 ＝ 猫出し幅×6
+export const PLAY_WIDTH = PLAY_HX * 2;          // 15.84
+export const PLAY_DEPTH = PLAY_WIDTH * 3.5;     // 55.44 ＝ 横幅の 3.5 倍
+export const PLAY_Z_NEAR = 3.0;                 // カメラ側（猫出しより少し手前）
+export const PLAY_Z_FAR = PLAY_Z_NEAR - PLAY_DEPTH; // -52.44 ＝ 奥へ
+export const PLAY_H = 5.2;                      // 水面までの基準高さ（水の厚さは固定）
 export const EXIT_SPEED = 2.2;  // 以前の出口の速さ（m/s）
 export const FALL_SPEED = EXIT_SPEED * 10; // 空中を落ちる速さ（10倍）
 export const FLOOR_Y = 0.3;     // 水底（砂の上面）の高さ
@@ -15,31 +23,33 @@ export const FLOOR_Y = 0.3;     // 水底（砂の上面）の高さ
 export const oceanSurface = (H) => H + WATER_UP;
 /** 猫出し中心の世界高さ。出口はここから OPEN_Y だけ下。 */
 export const bucketYOf = (H) => oceanSurface(H) + AIR_GAP - OPEN_Y;
-/** 画面に映る広さ（カメラ・猫出しの移動範囲・ねこの泳ぐ範囲）。水槽の寸法ではない。 */
-export function worldDims(aspect, wide = false) {
-  const a = Math.max(0.3, Math.min(2.6, aspect || 0.5));
-  const topPad = (bucketYOf(0) + SKY_PAD), botPad = 1.0;
-  let hx, H;
-  if (a < 1) { hx = 3.1; H = Math.max(6.0, Math.min(16, (2 * hx + 0.5) / a - topPad - botPad)); }
-  else { H = wide ? 4.4 : 5.2; hx = Math.max(3.4, Math.min(11, ((H + topPad + botPad) * a - 0.5) / 2)); }
-  const hz = a < 1 ? 1.8 : 2.0;
-  return { hx, hz, H, bx: Math.max(1.0, hx - 1.25) };
+/** 泳ぐ範囲・猫出しの移動範囲。PC版とモバイル版で同じ（画面の縦横には合わせない）。 */
+export function worldDims(_aspect, _wide = false) {
+  const hx = PLAY_HX, H = PLAY_H, zNear = PLAY_Z_NEAR, zFar = PLAY_Z_FAR;
+  return { hx, hz: (zNear - zFar) / 2, H, bx: hx - BUCKET_R, zNear, zFar };
 }
-/** 水底の広さ（見た目の砂の下地）。 */
-export function seabedSize(hx, hz) {
-  return { tw: 2 * hx + 4.0, td: 2 * hz + 3.0 };
+/** 水底の広さ（見た目の砂の下地）。奥へ長い。 */
+export function seabedSize(hx, _hz, zNear = PLAY_Z_NEAR, zFar = PLAY_Z_FAR) {
+  const z0 = Math.min(zNear, zFar), z1 = Math.max(zNear, zFar);
+  return { tw: 2 * hx + 28.0, td: (z1 - z0) + 10.0, zMid: (z0 + z1) / 2 };
 }
-/** 水底の岩・サンゴ（物理は固定の球。見た目も同じ位置）。中央の注ぎ位置は少し空けておく。 */
-export function seabedDecor(hx, hz) {
+/** 水底の岩・サンゴ（物理は固定の球。見た目も同じ位置）。奥行き方向に散らし、出口の真下は少し空ける。 */
+export function seabedDecor(hx, _hz, zNear = PLAY_Z_NEAR, zFar = PLAY_Z_FAR) {
   const out = [];
   const add = (type, x, z, r, y0 = 0) => out.push({ type, x, y: FLOOR_Y + r * 0.45 + y0, z, r });
-  add('rock', -hx * 0.9, -hz * 0.45, 0.72);
-  add('rock', hx * 0.95, hz * 0.28, 0.66);
-  add('coral', hx * 0.72, -hz * 0.75, 0.42);
-  add('coral', -hx * 0.62, hz * 0.7, 0.4);
-  add('rock', -hx * 1.15, hz * 0.08, 0.52);
-  add('rock', hx * 0.15, -hz * 1.05, 0.48);
-  if (hx > 5) { add('rock', hx * 1.2, -hz * 0.4, 0.58); add('coral', -hx * 1.05, -hz * 0.55, 0.46); add('rock', hx * 0.55, hz * 0.85, 0.5); add('coral', hx * 1.05, hz * 0.55, 0.4); }
+  const spots = [
+    ['rock', -0.88, 0.12, 0.70], ['rock', 0.90, 0.22, 0.64],
+    ['coral', 0.70, 0.32, 0.42], ['coral', -0.62, 0.40, 0.40],
+    ['rock', -0.75, 0.50, 0.58], ['rock', 0.18, 0.48, 0.50],
+    ['coral', 0.82, 0.62, 0.40], ['rock', -0.30, 0.68, 0.72],
+    ['rock', 0.55, 0.78, 0.56], ['coral', -0.85, 0.80, 0.44],
+    ['rock', 0.92, 0.88, 0.62], ['coral', 0.10, 0.92, 0.38],
+    ['rock', -0.50, 0.28, 0.48], ['rock', 0.40, 0.58, 0.52],
+  ];
+  for (const [type, xn, zt, r] of spots) {
+    const z = zNear + (zFar - zNear) * zt;
+    add(type, xn * hx, z, r);
+  }
   return out;
 }
 
@@ -83,12 +93,15 @@ const wrapPI = (a) => { a %= TAU; if (a > Math.PI) a -= TAU; else if (a < -Math.
 export function createSim(opt) {
   const { r, hx, hz, H } = opt;
   const S = oceanSurface(H);
-  const xMax = hx * 0.97, zMax = hz * 0.6, yMin = FLOOR_Y + 0.42, yMax = S - 0.42;
-  const decor = seabedDecor(hx, hz);
+  const zNear = opt.zNear != null ? opt.zNear : PLAY_Z_NEAR;
+  const zFar = opt.zFar != null ? opt.zFar : PLAY_Z_FAR;
+  const xMax = hx * 0.97, yMin = FLOOR_Y + 0.42, yMax = S - 0.42;
+  const decor = seabedDecor(hx, hz, zNear, zFar);
   const sepR = Math.max(0.8, r * 3.0), sepR2 = sepR * sepR;
   const CS = sepR;
   const yTop = S + AIR_GAP + 2.5;
-  const nx = Math.ceil((2 * hx + 4) / CS) + 1, ny = Math.ceil((yTop + 1) / CS) + 1, nz = Math.ceil((2 * hz + 4) / CS) + 1;
+  const zLo = Math.min(zNear, zFar) - 2, zHi = Math.max(zNear, zFar) + 2;
+  const nx = Math.ceil((2 * hx + 4) / CS) + 1, ny = Math.ceil((yTop + 1) / CS) + 1, nz = Math.ceil((zHi - zLo) / CS) + 1;
   const ncell = nx * ny * nz;
   const cellStart = new Int32Array(ncell + 1), cellCnt = new Int32Array(ncell);
   let cap = 1024, n = 0;
@@ -113,7 +126,7 @@ export function createSim(opt) {
     nextId: 1, poured: 0, steps: 0, waterY: S, swimN: 0, splashes: [],
     liveCap: 10000, recyc: 0,
     bucket: { x: 0, y: bucketYOf(H), rot: 0, vel: 0 },
-    bounds: { xMax, zMax, yMin, yMax },
+    bounds: { xMax, zNear, zFar, yMin, yMax },
     get count() { return n; }, pose: () => pose, ids: () => id,
   };
   let rs = 12345;
@@ -165,7 +178,7 @@ export function createSim(opt) {
     const b = s.bucket;
     // 空間ハッシュ（近くの仲間を数えるため）
     cellCnt.fill(0);
-    const ox = hx + 2, oy = 0.5, oz = hz + 2, inv = 1 / CS;
+    const ox = hx + 2, oy = 0.5, oz = -zLo, inv = 1 / CS;
     for (let k = 0; k < n; k++) {
       let cx = ((px[k] + ox) * inv) | 0, cy = ((py[k] + oy) * inv) | 0, cz = ((pz[k] + oz) * inv) | 0;
       if (cx < 0) cx = 0; else if (cx >= nx) cx = nx - 1; if (cy < 0) cy = 0; else if (cy >= ny) cy = ny - 1; if (cz < 0) cz = 0; else if (cz >= nz) cz = nz - 1;
@@ -236,12 +249,14 @@ export function createSim(opt) {
         default: break;
       }
       // --- 行きたい向き（壁・水面・水底・仲間・岩・猫出しをよける） ---
-      let dx = fx, dy = fy * 0.7, dz = fz * 0.35;
-      const mx = 1.4, my = 0.9, mz = 0.6;
+      let dx = fx, dy = fy * 0.7, dz = fz;
+      const mx = 2.2, my = 0.9, mzN = 2.2, mzF = 4.0;
       if (x > xMax - mx) dx -= (x - (xMax - mx)) / mx * 3.2; else if (x < -xMax + mx) dx += ((-xMax + mx) - x) / mx * 3.2;
       if (y > yMax - my) dy -= (y - (yMax - my)) / my * 3.2; else if (y < yMin + my) dy += ((yMin + my) - y) / my * 3.2;
-      if (z > zMax - mz) dz -= (z - (zMax - mz)) / mz * 3.2; else if (z < -zMax + mz) dz += ((-zMax + mz) - z) / mz * 3.2;
-      dz -= z * 0.7;
+      if (z > zNear - mzN) dz -= (z - (zNear - mzN)) / mzN * 3.0;
+      else if (z < zFar + mzF) dz += ((zFar + mzF) - z) / mzF * 3.0;
+      const zMid = (zNear + zFar) * 0.5;
+      dz += (zMid - z) * 0.06; // 奥へゆるく広がる（壁ではない）
       const yT = yMin + depthT * (yMax - yMin);
       let ddy = (yT - y) * T.kd; dy += ddy > 1.6 ? 1.6 : ddy < -1.6 ? -1.6 : ddy;
       // 仲間とぶつからない（ゆるく広がる）
@@ -313,7 +328,11 @@ export function createSim(opt) {
       sp += (target - sp) * (1 - Math.exp(-dt * kAcc)); spd[k] = sp;
       const cpt = Math.cos(pt);
       x += Math.sin(yaw[k]) * cpt * sp * dt; y += Math.sin(pt) * sp * dt; z += Math.cos(yaw[k]) * cpt * sp * dt;
-      if (a > 1.2) { if (x > xMax) x = xMax; else if (x < -xMax) x = -xMax; if (y > yMax) y = yMax; else if (y < yMin) y = yMin; if (z > zMax) z = zMax; else if (z < -zMax) z = -zMax; }
+      // 大きくはみ出したときだけの安全網。縁は上の向き変えでゆるく引き返す（硬い衝突はしない）。
+      const sl = 2.4;
+      if (x > xMax + sl) x = xMax + sl; else if (x < -xMax - sl) x = -xMax - sl;
+      if (y > yMax + sl) y = yMax + sl; else if (y < yMin - sl) y = yMin - sl;
+      if (z > zNear + sl) z = zNear + sl; else if (z < zFar - sl) z = zFar - sl;
       px[k] = x; py[k] = y; pz[k] = z;
       // --- 尾ふり（速いほど速く・大きく） ---
       const sp1 = sp > 2.6 ? 2.6 : sp;

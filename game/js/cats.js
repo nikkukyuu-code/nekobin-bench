@@ -273,7 +273,7 @@ attribute vec4 aShape;  // ear, tail, width, phase
 attribute float aPose;  // 0..29 static cute pose (held while swimming or resting)
 attribute vec3 aWig;    // swim: tail-beat phase, amplitude, bend (turning)
 uniform float uTime; uniform float uAnimFrom;
-varying vec3 vN; varying vec3 vObj; varying vec3 vC1; varying vec3 vC2; varying vec3 vC3; varying vec2 vUv; varying float vPart; varying float vPat; varying float vFace; varying vec3 vView;
+varying vec3 vN; varying vec3 vObj; varying vec3 vC1; varying vec3 vC2; varying vec3 vC3; varying vec2 vUv; varying float vPart; varying float vPat; varying float vFace; varying vec3 vView; varying float vFogDepth;
 mat2 rot(float a){ float c=cos(a), s=sin(a); return mat2(c,-s,s,c); }
 float bit(float m, float b){ return mod(floor(m / b + 0.001), 2.0); }
 void main(){
@@ -476,11 +476,13 @@ void main(){
   vN = normalize(normalMatrix * mat3(instanceMatrix) * n);
   vView = -mv.xyz;
   vC1 = aCol1; vC2 = aCol2; vC3 = aCol3; vUv = uv; vPart = part; vPat = aParams.x; vFace = aParams.y;
+  vFogDepth = -mv.z;
   gl_Position = projectionMatrix * mv;
 }`;
 const FRAG = /* glsl */`
 uniform sampler2D uFaces;
-varying vec3 vN; varying vec3 vObj; varying vec3 vC1; varying vec3 vC2; varying vec3 vC3; varying vec2 vUv; varying float vPart; varying float vPat; varying float vFace; varying vec3 vView;
+uniform vec3 fogColor; uniform float fogNear; uniform float fogFar;
+varying vec3 vN; varying vec3 vObj; varying vec3 vC1; varying vec3 vC2; varying vec3 vC3; varying vec2 vUv; varying float vPart; varying float vPat; varying float vFace; varying vec3 vView; varying float vFogDepth;
 float h3(vec3 p){ p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
 float noise(vec3 x){ vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
   return mix(mix(mix(h3(i), h3(i + vec3(1,0,0)), f.x), mix(h3(i + vec3(0,1,0)), h3(i + vec3(1,1,0)), f.x), f.y),
@@ -494,7 +496,7 @@ void main(){
     vec2 uv = (vec2(mod(f, 6.0), floor(f / 6.0)) + vec2(vUv.x, 1.0 - vUv.y)) / vec2(6.0, 8.0);
     vec4 t = texture2D(uFaces, vec2(uv.x, 1.0 - uv.y));
     if (t.a < 0.45) discard;
-    gl_FragColor = vec4(t.rgb, 1.0); return;
+    gl_FragColor = vec4(t.rgb, 1.0); gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, smoothstep(fogNear, fogFar, vFogDepth)); return;
   }
   if (part <= 4) {
     bool paw = part == 4, tail = part == 3, ear = part == 2, head = part == 1;
@@ -530,12 +532,16 @@ void main(){
   float spec = pow(max(dot(reflect(-L, n), v), 0.0), mix(20.0, 40.0, float(part >= 6))) * mix(0.11, 0.4, float(part >= 6));
   if (vFace > 29.5) { c = mix(c, c * vec3(0.82, 0.95, 1.08), 0.28); spec += 0.08; }
   gl_FragColor = vec4(c + spec, 1.0);
+  gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, smoothstep(fogNear, fogFar, vFogDepth));
   #include <colorspace_fragment>
 }`;
 
 export function makeCatMaterial(faceTex) {
   return new THREE.ShaderMaterial({
     vertexShader: VERT, fragmentShader: FRAG,
-    uniforms: { uTime: { value: 0 }, uAnimFrom: { value: 0 }, uFaces: { value: faceTex } },
+    uniforms: {
+      uTime: { value: 0 }, uAnimFrom: { value: 0 }, uFaces: { value: faceTex },
+      fogColor: { value: new THREE.Color(0x8fbdd8) }, fogNear: { value: 24 }, fogFar: { value: 70 },
+    },
   });
 }
