@@ -5,7 +5,7 @@
 <!--nk-autoupdate--><script>
 /* 自動更新: 新しい版が公開されたら、安全なとき（タイトル画面など・試合中でない）だけ自動で読み込み直す。記録(localStorage)には触れない。 */
 (function () {
-  var PAGE_LABEL = '2026-12-07 03:32:42';
+  var PAGE_LABEL = '2026-12-07 03:34:44';
   var URL = '/nekobin-bench/version.json', KEY = 'nkReloadFor:nekobin-bench-top', EVERY = 0;
   function safe() { try { return !!(true); } catch (e) { return false; } }
   var busy = false;
@@ -28,13 +28,12 @@
 })();
 </script><!--/nk-autoupdate-->
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>ねこ瓶ベンチ β｜説明・フォルダ構成</title>
+  <title>ねこ瓶ベンチ｜説明・フォルダ構成</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22%3E%3Ctext y=%22.9em%22 font-size=%2290%22%3E%F0%9F%90%B1%3C/text%3E%3C/svg%3E" />
   <style>
     body { margin: 0; font-family: "Hiragino Maru Gothic ProN", "Hiragino Sans", "Noto Sans JP", system-ui, sans-serif; color: #4a2c17; background: linear-gradient(180deg, #fff8ee, #ffe6c7); line-height: 1.75; }
     main { max-width: 760px; margin: 0 auto; padding: 24px 16px 60px; }
     h1 { font-size: 34px; margin: 6px 0; } h1 span { color: #ff8a3d; }
-    .beta { display: inline-block; background: #ff5d5d; color: #fff; border-radius: 999px; padding: 2px 12px; font-weight: 800; font-size: 14px; }
     .play { display: block; text-align: center; margin: 18px 0; padding: 16px; font-size: 22px; font-weight: 800; color: #fff; text-decoration: none; border-radius: 999px; background: linear-gradient(180deg, #ffa25a, #ff7a2a); box-shadow: 0 5px 0 #d65f17; }
     section { background: rgba(255, 255, 255, .8); border-radius: 18px; padding: 12px 18px; margin: 14px 0; border: 2px solid #ffe0bd; }
     h2 { font-size: 19px; margin: 6px 0; }
@@ -46,11 +45,10 @@
 </head>
 <body>
 <main>
-  <span class="beta">β版</span>
   <h1>ねこ瓶<span>ベンチ</span></h1>
-  <p>1000種類のねこを、<b>猫出し</b>から注ぐ <b>3Dベンチマークゲーム</b>（β版）。猫出しは水面のすぐ上（ギリギリ）にあり、出口から出たねこはすぐに水面へ入って、魚のように最後まで泳ぎ続けます。泳ぐ範囲はPC版もモバイル版も同じで、横幅は猫出しの約3倍、奥行きは深くあります（水槽の壁は見えません）。制限時間60秒で、<b>注いだねこの数</b>を競います。画面がだいたい20fpsを切らない範囲で、ねこを一匹ずつ注ぎます。端末が速いほどたくさん注げます。</p>
-  <a class="play" href="./game/">▶ あそぶ（β版）</a>
-  <p class="ver">バージョン: <span id="ver">2026-12-07 03:32:42</span>（日本時間）</p>
+  <p>1000種類のねこを、<b>猫出し</b>から注ぐ <b>3Dベンチマークゲーム</b>。猫出しは水面のすぐ上（ギリギリ）にあり、出口から出たねこはすぐに水面へ入って、魚のように最後まで泳ぎ続けます。泳ぐ範囲はPC版もモバイル版も同じで、横幅は猫出しの約3倍、奥行きは深くあります（水槽の壁は見えません）。制限時間60秒で、<b>注いだねこの数</b>を競います。画面がだいたい20fpsを切らない範囲で、ねこを一匹ずつ注ぎます。端末が速いほどたくさん注げます。</p>
+  <a class="play" href="./game/">▶ あそぶ</a>
+  <p class="ver">バージョン: <span id="ver">2026-12-07 03:34:44</span>（日本時間）</p>
 
   <section>
     <h2>あそびかた</h2>
