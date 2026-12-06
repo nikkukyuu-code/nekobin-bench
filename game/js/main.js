@@ -1,11 +1,12 @@
 // ねこ瓶ベンチ — 3D ねこ注ぎベンチマーク (three.js 描画 + Rapier 物理を Web Worker で全力実行)
 import * as THREE from './vendor/three.module.min.js';
-import { catKind, catFace, catMotion, catPhase, catScale, BUCKET_UP, OPEN_R, OPEN_Y, FENCE_H, tableSize, bowlRadiusAt, bowlVolumeTo, WATER_BASE, RIM_GAP } from './physics-core.js?v=20261206192552';
-import { BUILD_TIME } from './version.js?v=20261206192552';
-import { kindInfo, makeFaceAtlas, makeCatGeometry, makeCatMaterial, FACES, MOTIONS } from './cats.js?v=20261206192552';
-import * as fx from './fx.js?v=20261206192552';
-import { detectDevice, isMobileLike } from './device.js?v=20261206192552';
-import * as rank from './rank.js?v=20261206192552';
+import { catKind, catFace, catMotion, catPhase, catScale, BUCKET_UP, OPEN_R, OPEN_Y, FLOOR_Y, WATER_BASE, tankDims, tankArea, inTankBox } from './physics-core.js?v=20261206201824';
+import { buildAquarium } from './aquarium.js?v=20261206201824';
+import { BUILD_TIME } from './version.js?v=20261206201824';
+import { kindInfo, makeFaceAtlas, makeCatGeometry, makeCatMaterial, FACES, MOTIONS } from './cats.js?v=20261206201824';
+import * as fx from './fx.js?v=20261206201824';
+import { detectDevice, isMobileLike } from './device.js?v=20261206201824';
+import * as rank from './rank.js?v=20261206201824';
 
 const $ = (id) => document.getElementById(id);
 const RUN_SEC = 60;
@@ -13,11 +14,11 @@ const RUN_SEC = 60;
 // ・物理（Rapier WASM）は描画とは別スレッドの Web Worker で、固定 1/60 秒のステップを端末が回せるだけ全力で回す。
 // ・毎ステップ、バケツ底の大きな注ぎ口の「空いている場所すべて」にねこを出す（物理的に入るだけ注ぐ）。
 //   → 速い端末ほどステップ数＝注ぐ数が上限なく増え、遅い端末は自然に少なくなる。タイマーは実時間60秒。
-// ・スコア＝60秒で注いだ総数（瓶からあふれた・テーブルから落ちたねこも全部カウント）。
-// ・capacity は「瓶の充填」表示（瓶の口までの目安量）にだけ使う。
+// ・スコア＝60秒で注いだ総数（水槽からあふれた・台から落ちたねこも全部カウント）。
+// ・capacity は「水槽の充填」表示（目安量）にだけ使う。魚は描画だけで動き、物理・スコアには一切関わらない。
 const MODES = {
-  mobile: { key: 'mobile', label: 'モバイル版', sub: 'ミニねこ・スマホ最適化', capacity: 700, r: 0.3, R: 2.4, H: 6.8, dpr: 2 },
-  pc: { key: 'pc', label: 'PC版', sub: '超ミニねこ・大容量', capacity: 1000, r: 0.22, R: 2.4, H: 5.6, dpr: 1.5 },
+  mobile: { key: 'mobile', label: 'モバイル版', sub: 'ミニねこ・スマホ最適化', capacity: 700, r: 0.3, dpr: 2 },
+  pc: { key: 'pc', label: 'PC版', sub: '超ミニねこ・大容量', capacity: 1000, r: 0.22, dpr: 1.5 },
 };
 const MILESTONES = [100, 500, 1000, 2000, 3000, 5000, 10000, 20000, 30000, 50000, 75000, 100000, 150000, 200000, 300000, 500000, 1000000, 2000000, 5000000, 10000000];
 
@@ -44,8 +45,8 @@ renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(38, 1, 0.1, 200);
-scene.add(new THREE.HemisphereLight(0xfff6ea, 0xc9a37a, 1.15));
-const sun = new THREE.DirectionalLight(0xfff4e8, 1.45); sun.position.set(5, 12, 8);
+scene.add(new THREE.HemisphereLight(0xe6f4ff, 0x35507a, 1.2));
+const sun = new THREE.DirectionalLight(0xfff8ee, 1.35); sun.position.set(5, 14, 9);
 sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024); sun.shadow.radius = 3.5; sun.shadow.bias = -0.0007;
 { const sc = sun.shadow.camera; sc.near = 1; sc.far = 48; sc.left = sc.bottom = -14; sc.right = sc.top = 14; }
 scene.add(sun);
@@ -64,91 +65,21 @@ const catGeoHi = makeCatGeometry('hi'), catGeoLo = makeCatGeometry('lo');
 const catMat = makeCatMaterial(faceTex);
 const HI_MAX = 700; // 近い・少ないねこは高ポリ。多いときは遠いねこだけ低ポリ（注ぐ数は制限しない）
 
-function woodTexture() {
-  const c = document.createElement('canvas'); c.width = 1024; c.height = 512; const g = c.getContext('2d');
-  const gr = g.createLinearGradient(0, 0, 0, 512); gr.addColorStop(0, '#d19a62'); gr.addColorStop(0.5, '#c07d45'); gr.addColorStop(1, '#9e5f32'); g.fillStyle = gr; g.fillRect(0, 0, 1024, 512);
-  for (let i = 0; i < 160; i++) { g.strokeStyle = `rgba(${80 + Math.random() * 50},${42 + Math.random() * 24},16,${0.06 + Math.random() * 0.14})`; g.lineWidth = 0.8 + Math.random() * 2.8; g.beginPath(); const y = Math.random() * 512; g.moveTo(0, y); for (let x = 0; x <= 1024; x += 24) g.lineTo(x, y + Math.sin(x / 70 + i) * 5 + Math.sin(x / 17 + i * 2) * 1.2); g.stroke(); }
-  for (let i = 0; i < 40; i++) { g.fillStyle = `rgba(60,30,10,${0.04 + Math.random() * 0.08})`; g.beginPath(); g.ellipse(Math.random() * 1024, Math.random() * 512, 8 + Math.random() * 18, 2 + Math.random() * 4, Math.random(), 0, 7); g.fill(); }
-  for (let i = 1; i < 5; i++) { g.fillStyle = 'rgba(70,35,10,.22)'; g.fillRect(0, i * 102, 1024, 2); }
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; t.generateMipmaps = true; return t;
-}
-const woodTex = woodTexture();
-
 /* ---------- world (rebuilt per mode) ---------- */
-let jarRadiusAt = null, M = MODES.mobile, sceneRoot, catsHi = null, catsLo = null, bucket, instCap = 0, slotId = new Uint32Array(0);
-let snapSwim = 0, waterY = 0, waterBody = null, waterSurf = null, waterMat = null, bubbles = null, bubblePhase = null, splashPool = [], lastSplashId = 0;
+let M = { ...MODES.mobile, ...tankDims(0.45) }, aq = null, sceneRoot, catsHi = null, catsLo = null, bucket, instCap = 0, slotId = new Uint32Array(0);
+let snapSwim = 0, waterY = 0, lastSplashId = 0;
 let attrHi = null, attrLo = null, lodD2 = new Float32Array(0), lodIx = new Uint32Array(0);
 function buildWorld(mode, demo = false) {
-  M = MODES[mode];
+  const asp = innerWidth / Math.max(1, innerHeight);
+  M = { ...MODES[mode], ...tankDims(asp, mode === 'pc') };
   if (sceneRoot) { scene.remove(sceneRoot); sceneRoot.traverse((o) => { if (o.geometry && o.geometry !== catGeoHi && o.geometry !== catGeoLo) o.geometry.dispose(); }); }
   sceneRoot = new THREE.Group(); scene.add(sceneRoot);
-  const { R, H } = M;
-  // table（物理と同じ大きさ。縁に囲いがあり、あふれたねこは机の上にたまる）
-  const { tw, td } = tableSize(R);
-  addStudio(sceneRoot);
-  const woodMat = new THREE.MeshStandardMaterial({ map: woodTex, roughness: 0.62, metalness: 0.03 });
-  woodTex.repeat.set(2.2, 1.4);
-  const table = new THREE.Mesh(new THREE.BoxGeometry(tw, 0.28, td), woodMat);
-  table.position.y = -0.14; table.castShadow = true; table.receiveShadow = true; sceneRoot.add(table);
-  const apron = new THREE.Mesh(new THREE.BoxGeometry(Math.max(0.4, tw - 0.2), 0.28, Math.max(0.4, td - 0.2)), woodMat);
-  apron.position.y = -0.42; apron.castShadow = true; sceneRoot.add(apron);
-  for (const [sx, sz] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) {
-    const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.18, 0.7, 14), woodMat);
-    leg.position.set(sx * (tw / 2 - 0.38), -0.7, sz * (td / 2 - 0.38)); leg.castShadow = true; sceneRoot.add(leg);
-  }
-  addTableFence(sceneRoot, tw, td);
-  // かわいい金魚鉢（お腹が丸く、口はフレア。内側の半径は物理と同じ bowlRadiusAt）
-  const glassT = 0.09;
-  jarRadiusAt = (y) => bowlRadiusAt(y, R, H) + glassT;
-  const bowlProf = []; for (let i = 0; i <= 48; i++) { const y = (H + 0.04) * i / 48; bowlProf.push(new THREE.Vector2(jarRadiusAt(Math.min(H, y)), y)); }
-  const glassMat = makeGlassMat(0.28);
-  const wall = new THREE.Mesh(new THREE.LatheGeometry(bowlProf, 96), glassMat); wall.renderOrder = 2; sceneRoot.add(wall);
-  const pink = new THREE.MeshStandardMaterial({ color: 0xffa6c4, roughness: 0.45, metalness: 0.08 }), pinkLt = new THREE.MeshStandardMaterial({ color: 0xffd0e0, roughness: 0.4, metalness: 0.06 });
-  const rimR = jarRadiusAt(H);
-  const rim = new THREE.Mesh(new THREE.TorusGeometry(rimR, 0.14, 16, 64), new THREE.MeshPhysicalMaterial({ color: 0xffc3d8, roughness: 0.25, metalness: 0.12, clearcoat: 0.7, clearcoatRoughness: 0.15 })); rim.rotation.x = Math.PI / 2; rim.position.y = H; rim.castShadow = true; sceneRoot.add(rim);
-  // ねこみみ（瓶の口の左右）
-  for (const sd of [-1, 1]) {
-    const ear = new THREE.Mesh(new THREE.ConeGeometry(0.5, 0.9, 14), pink); ear.position.set(sd * (rimR * 0.55), H + 0.36, -rimR * 0.18); ear.rotation.z = -sd * 0.28; ear.rotation.y = Math.PI / 4; ear.castShadow = true; sceneRoot.add(ear);
-    const inner = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.5, 12), new THREE.MeshStandardMaterial({ color: 0xfff0f5, roughness: 0.5 })); inner.position.set(sd * (rimR * 0.55) - sd * 0.01, H + 0.3, -rimR * 0.18 + 0.1); inner.rotation.z = -sd * 0.28; inner.rotation.y = Math.PI / 4; sceneRoot.add(inner);
-  }
-  // リボン（首）とちょうちょ
-  const neckY = H * 0.82, neckR = jarRadiusAt(neckY);
-  const ribbon = new THREE.Mesh(new THREE.TorusGeometry(neckR + 0.02, 0.09, 12, 64), pink); ribbon.rotation.x = Math.PI / 2; ribbon.position.y = neckY; ribbon.castShadow = true; sceneRoot.add(ribbon);
-  const bz = neckR + 0.08;
-  for (const sd of [-1, 1]) { const w = new THREE.Mesh(new THREE.SphereGeometry(0.3, 16, 12), pink); w.scale.set(1.2, 0.8, 0.45); w.position.set(sd * 0.3, neckY, bz); w.rotation.z = sd * 0.35; w.castShadow = true; sceneRoot.add(w); }
-  const knot = new THREE.Mesh(new THREE.SphereGeometry(0.14, 14, 10), pinkLt); knot.position.set(0, neckY, bz + 0.04); sceneRoot.add(knot);
-  // ねこ顔＆肉球のラベル
-  const lc = document.createElement('canvas'); lc.width = 256; lc.height = 256; const lg = lc.getContext('2d');
-  lg.fillStyle = '#fff8ee'; lg.beginPath(); lg.roundRect(8, 8, 240, 240, 60); lg.fill(); lg.lineWidth = 8; lg.strokeStyle = '#ffa6c4'; lg.stroke();
-  lg.fillStyle = '#ffb066'; lg.beginPath(); lg.ellipse(128, 118, 66, 56, 0, 0, 7); lg.fill();
-  for (const sd of [-1, 1]) { lg.beginPath(); lg.moveTo(128 + sd * 28, 74); lg.lineTo(128 + sd * 62, 40); lg.lineTo(128 + sd * 68, 92); lg.fill(); }
-  lg.fillStyle = '#4a2c17'; for (const sd of [-1, 1]) { lg.beginPath(); lg.ellipse(128 + sd * 28, 112, 7, 9, 0, 0, 7); lg.fill(); }
-  lg.fillStyle = '#ff7f9a'; lg.beginPath(); lg.moveTo(122, 128); lg.lineTo(134, 128); lg.lineTo(128, 135); lg.fill();
-  lg.strokeStyle = '#4a2c17'; lg.lineWidth = 4; lg.lineCap = 'round'; lg.beginPath(); lg.arc(119, 137, 9, 0.1, 2.6); lg.arc(137, 137, 9, 0.5, 3.0); lg.stroke();
-  lg.fillStyle = '#ffa6c4'; for (const [px, py] of [[62, 204], [128, 214], [194, 204]]) { lg.beginPath(); lg.ellipse(px, py, 11, 9, 0, 0, 7); lg.fill(); for (const [dx, dy] of [[-13, -12], [-4, -18], [6, -18], [15, -11]]) { lg.beginPath(); lg.arc(px + dx, py + dy, 4.5, 0, 7); lg.fill(); } }
-  const lt = new THREE.CanvasTexture(lc); lt.colorSpace = THREE.SRGBColorSpace; lt.anisotropy = 4;
-  const labelY = H * 0.42, labelH = Math.min(1.35, H * 0.18);
-  const label = new THREE.Mesh(new THREE.CylinderGeometry(jarRadiusAt(labelY) + 0.01, jarRadiusAt(labelY) + 0.01, labelH, 32, 1, true, -0.45, 0.9), new THREE.MeshBasicMaterial({ map: lt, transparent: true, opacity: 0.62, depthWrite: false }));
-  label.position.y = labelY; label.renderOrder = 5; sceneRoot.add(label);
-  // ガラスのつや
-  for (const [a, w, o] of [[-0.62, 0.2, 0.42], [-0.42, 0.07, 0.3], [0.7, 0.1, 0.22]]) {
-    const hl = new THREE.Mesh(new THREE.PlaneGeometry(w, H * 0.55), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: o, depthWrite: false }));
-    hl.position.set(Math.sin(a) * jarRadiusAt(H * 0.45), H * 0.45, Math.cos(a) * jarRadiusAt(H * 0.45)); hl.rotation.y = a; hl.renderOrder = 4; sceneRoot.add(hl);
-  }
-  // ふち取りの底とコースター
-  const baseR = jarRadiusAt(0.15);
-  const base = new THREE.Mesh(new THREE.CylinderGeometry(baseR + 0.06, baseR + 0.16, 0.28, 64), new THREE.MeshPhysicalMaterial({ color: 0xffd9e8, transparent: true, opacity: 0.78, roughness: 0.2, clearcoat: 0.8, depthWrite: false })); base.position.y = 0.12; base.renderOrder = 2; sceneRoot.add(base);
-  const cushion = new THREE.Mesh(new THREE.CylinderGeometry(baseR + 0.7, baseR + 0.85, 0.09, 64), new THREE.MeshStandardMaterial({ color: 0xffc9dc, roughness: 0.7 })); cushion.position.y = 0.045; cushion.receiveShadow = true; sceneRoot.add(cushion);
-  const cushion2 = new THREE.Mesh(new THREE.TorusGeometry(baseR + 0.78, 0.05, 10, 64), new THREE.MeshStandardMaterial({ color: 0xffe9f1, roughness: 0.55 })); cushion2.rotation.x = Math.PI / 2; cushion2.position.y = 0.09; sceneRoot.add(cushion2);
-  // 底の小石と水草
-  addBowlDecor(sceneRoot, R, H);
-  // 水（水位は Worker から届く。変位で上がり、縁まで来たら溢れる）
-  addWater(sceneRoot, R, H);
-  // capacity line (100%)
-  const capY = capacityHeight();
-  const cl = new THREE.Mesh(new THREE.TorusGeometry(jarRadiusAt(capY) + 0.02, 0.025, 8, 64), new THREE.MeshBasicMaterial({ color: 0xff8a3d, transparent: true, opacity: 0.55 }));
-  cl.rotation.x = Math.PI / 2; cl.position.y = capY; cl.renderOrder = 3; sceneRoot.add(cl);
-  // cat-ear bucket
+  const { hx, hz, H } = M;
+  { const sc = sun.shadow.camera, e = hx + 5; sc.left = sc.bottom = -e; sc.right = sc.top = e; sc.far = 60; sc.updateProjectionMatrix(); }
+  // 画面いっぱいの水族館の大水槽（砂・岩・サンゴ・海藻・光の筋・泡・魚）。物理は同じ寸法の箱＋岩の球。
+  aq = buildAquarium(sceneRoot, { hx, hz, H, r: M.r }, capacityHeight());
+  waterY = H * WATER_BASE;
+  // cat-ear bucket（ねこだけを注ぐ。底の注ぎ口・傾き・左右操作はそのまま）
   bucket = new THREE.Group();
   const bm = new THREE.MeshStandardMaterial({ color: 0xff9a3c, roughness: 0.42, metalness: 0.08, side: THREE.DoubleSide });
   // 底が大きく開いたねこみみバケツ。注ぎ口（半径 OPEN_R）からねこがまとめて真下(バケツの下向き)に出る。
@@ -167,32 +98,9 @@ function buildWorld(mode, demo = false) {
   if (catsHi) { catsHi.dispose(); catsHi = null; } if (catsLo) { catsLo.dispose(); catsLo = null; }
   instCap = 0; ensureCap(4096);
   // 物理（Worker）をこのモードで作り直す
-  postW({ t: 'init', opt: { r: M.r, R, H }, demo });
+  postW({ t: 'init', opt: { r: M.r, hx, hz, H }, demo });
   snapN = 0; resize();
 }
-function makeGlassMat(opacity) {
-  return new THREE.MeshPhysicalMaterial({
-    color: 0xffe8f2, roughness: 0.08, metalness: 0.04, transparent: true, opacity,
-    side: THREE.DoubleSide, depthWrite: false, clearcoat: 1, clearcoatRoughness: 0.06,
-    envMapIntensity: 1.3, sheen: 0.25, sheenColor: new THREE.Color(0xffd0e8),
-  });
-}
-function addStudio(root) {
-  const wallTex = (() => {
-    const c = document.createElement('canvas'); c.width = 1024; c.height = 1024; const g = c.getContext('2d');
-    const gr = g.createRadialGradient(512, 280, 80, 512, 500, 700);
-    gr.addColorStop(0, '#fff7ee'); gr.addColorStop(0.55, '#ffe2c8'); gr.addColorStop(1, '#f0c49a');
-    g.fillStyle = gr; g.fillRect(0, 0, 1024, 1024);
-    const paw = (x, y, s, a) => { g.save(); g.translate(x, y); g.rotate(a); g.fillStyle = 'rgba(255,170,150,0.08)'; g.beginPath(); g.ellipse(0, 8, s * 0.42, s * 0.34, 0, 0, 7); g.fill(); for (const [dx, dy] of [[-0.55, -0.42], [-0.18, -0.62], [0.18, -0.62], [0.55, -0.42]]) { g.beginPath(); g.ellipse(dx * s, dy * s, s * 0.16, s * 0.2, 0, 0, 7); g.fill(); } g.restore(); };
-    for (let i = 0; i < 18; i++) paw(80 + Math.random() * 860, 80 + Math.random() * 860, 18 + Math.random() * 22, Math.random() * 6);
-    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t;
-  })();
-  const wall = new THREE.Mesh(new THREE.CylinderGeometry(24, 24, 30, 64, 1, true, Math.PI * 0.12, Math.PI * 1.76), new THREE.MeshStandardMaterial({ map: wallTex, roughness: 0.95, metalness: 0, side: THREE.BackSide }));
-  wall.position.y = 10; wall.receiveShadow = true; root.add(wall);
-  const floor = new THREE.Mesh(new THREE.CircleGeometry(24, 64), new THREE.MeshStandardMaterial({ color: 0xf0c8a0, roughness: 0.88, metalness: 0.02 }));
-  floor.rotation.x = -Math.PI / 2; floor.position.y = -1.02; floor.receiveShadow = true; root.add(floor);
-}
-/** n 匹ぶん描けるようにインスタンスバッファを倍々で広げる。確保できなければ描ける数だけ描く（物理と数える処理は止めない）。 */
 function makeInst(geo, c, attrs) {
   const mesh = new THREE.InstancedMesh(geo, catMat, c);
   mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); mesh.count = 0; mesh.frustumCulled = false;
@@ -219,152 +127,12 @@ function ensureCap(n) {
     return true;
   } catch (e) { console.warn('instance buffer grow failed; drawing', instCap, e); return false; }
 }
-/** 机の縁の囲い：瓶と同じ透けるピンクのガラス＋肉球とねこみみ。高さまではたまり、満ちたら溢れる。 */
-function pawTex() {
-  const c = document.createElement('canvas'); c.width = 256; c.height = 128; const g = c.getContext('2d');
-  g.clearRect(0, 0, 256, 128);
-  const paw = (x, y, s, rot) => {
-    g.save(); g.translate(x, y); g.rotate(rot); g.fillStyle = 'rgba(255, 130, 168, 0.55)';
-    g.beginPath(); g.ellipse(0, s * 0.15, s * 0.42, s * 0.34, 0, 0, 7); g.fill();
-    for (const [dx, dy, rx, ry] of [[-0.55, -0.42, 0.16, 0.2], [-0.18, -0.62, 0.15, 0.22], [0.18, -0.62, 0.15, 0.22], [0.55, -0.42, 0.16, 0.2]]) {
-      g.beginPath(); g.ellipse(dx * s, dy * s, rx * s, ry * s, 0, 0, 7); g.fill();
-    }
-    g.restore();
-  };
-  paw(48, 70, 22, -0.25); paw(128, 52, 18, 0.15); paw(208, 74, 20, 0.35);
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4; return t;
-}
-function addTableFence(root, tw, td) {
-  const hw = tw / 2, hd = td / 2, H = FENCE_H, thick = 0.09;
-  const glass = makeGlassMat(0.22); glass.map = pawTex(); glass.map.repeat.set(tw / 2.2, 1);
-  const glassZ = makeGlassMat(0.22); glassZ.map = pawTex(); glassZ.map.repeat.set(td / 2.2, 1);
-  const pink = new THREE.MeshPhysicalMaterial({ color: 0xffc3d8, roughness: 0.28, metalness: 0.1, clearcoat: 0.65, clearcoatRoughness: 0.18 });
-  const pinkLt = new THREE.MeshStandardMaterial({ color: 0xffd0e0, roughness: 0.4, metalness: 0.06 });
-  const wood = new THREE.MeshStandardMaterial({ color: 0xc98b52, roughness: 0.6, metalness: 0.04 });
-  const addPanel = (w, d, x, z, mat) => {
-    const p = new THREE.Mesh(new THREE.BoxGeometry(w, H, d), mat);
-    p.position.set(x, H / 2, z); p.renderOrder = 2; root.add(p);
-  };
-  addPanel(tw + thick, thick, 0, hd + thick / 2, glassZ);
-  addPanel(tw + thick, thick, 0, -(hd + thick / 2), glassZ);
-  addPanel(thick, td + thick, hw + thick / 2, 0, glass);
-  addPanel(thick, td + thick, -(hw + thick / 2), 0, glass);
-  const rail = (len, x, z, rotY) => {
-    const top = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.075, len, 20), pink);
-    top.rotation.z = Math.PI / 2; top.rotation.y = rotY; top.position.set(x, H, z); top.castShadow = true; root.add(top);
-    const bot = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, len, 16), wood);
-    bot.rotation.z = Math.PI / 2; bot.rotation.y = rotY; bot.position.set(x, 0.07, z); bot.castShadow = true; root.add(bot);
-  };
-  rail(tw + 0.12, 0, hd + thick / 2, 0);
-  rail(tw + 0.12, 0, -(hd + thick / 2), 0);
-  rail(td + 0.12, hw + thick / 2, 0, Math.PI / 2);
-  rail(td + 0.12, -(hw + thick / 2), 0, Math.PI / 2);
-  for (const [sx, sz] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) {
-    const x = sx * (hw + thick / 2), z = sz * (hd + thick / 2);
-    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.15, H + 0.08, 16), pink); post.position.set(x, H / 2 + 0.02, z); post.castShadow = true; root.add(post);
-    const cap = new THREE.Mesh(new THREE.SphereGeometry(0.14, 16, 12), pinkLt); cap.position.set(x, H + 0.08, z); root.add(cap);
-    for (const e of [-1, 1]) {
-      const ear = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.22, 12), pink);
-      ear.position.set(x + e * 0.1, H + 0.24, z); ear.rotation.z = -e * 0.35; ear.rotation.y = Math.PI / 4; root.add(ear);
-    }
-  }
-}
-function capacityHeight() { // 鉢の容積が capacity 匹（充填率 ~58%）になる高さ
+function capacityHeight() { // 容量（匹）ぶんのねこが入る水位の目安（充填率 ~58%）。水槽は箱なので 底面積で割るだけ
   const need = M.capacity * (4 / 3) * Math.PI * M.r ** 3 / 0.58;
-  let lo = 0.2, hi = M.H;
-  for (let i = 0; i < 14; i++) { const mid = (lo + hi) / 2; if (bowlVolumeTo(mid, M.R, M.H) < need) lo = mid; else hi = mid; }
-  return (lo + hi) / 2;
+  return Math.min(M.H - 0.2, FLOOR_Y + need / tankArea(M.hx, M.hz));
 }
-function addBowlDecor(root, R, H) {
-  const cols = [0xc9a27a, 0x8ebf8e, 0xd27a6a, 0x9bb7d4, 0xe8c97a];
-  for (let i = 0; i < 14; i++) {
-    const a = (i / 14) * Math.PI * 2 + 0.3, rr = bowlRadiusAt(0.25, R, H) * (0.15 + (i % 5) * 0.12);
-    const stone = new THREE.Mesh(new THREE.SphereGeometry(0.12 + (i % 4) * 0.04, 10, 8), new THREE.MeshStandardMaterial({ color: cols[i % cols.length], roughness: 0.85 }));
-    stone.scale.set(1.2, 0.55, 1.0); stone.position.set(Math.cos(a) * rr, 0.26, Math.sin(a) * rr); stone.castShadow = true; root.add(stone);
-  }
-  for (const [ang, h, col] of [[0.6, 1.1, 0x3fa36a], [2.4, 0.85, 0x2e8b57], [4.1, 1.25, 0x5cbc7a]]) {
-    const weed = new THREE.Mesh(new THREE.ConeGeometry(0.08, h, 8), new THREE.MeshStandardMaterial({ color: col, roughness: 0.7 }));
-    const wr = bowlRadiusAt(0.3, R, H) * 0.35;
-    weed.position.set(Math.cos(ang) * wr, 0.28 + h / 2, Math.sin(ang) * wr); root.add(weed);
-  }
-}
-function makeWaterMat() {
-  return new THREE.ShaderMaterial({
-    transparent: true, depthWrite: false, side: THREE.DoubleSide,
-    uniforms: { uTime: { value: 0 }, uWaterY: { value: 1 }, uColor: { value: new THREE.Color(0x3db8d9) } },
-    vertexShader: /* glsl */`varying vec3 vW; varying vec3 vN; varying vec3 vV;
-      void main(){ vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; vN = normalize(mat3(modelMatrix) * normal); vV = cameraPosition - w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`,
-    fragmentShader: /* glsl */`uniform vec3 uColor; uniform float uWaterY; varying vec3 vW; varying vec3 vN; varying vec3 vV;
-      void main(){ if (vW.y > uWaterY + 0.01) discard;
-        vec3 n = normalize(vN); vec3 v = normalize(vV);
-        float fres = pow(1.0 - max(dot(n, v), 0.0), 2.4);
-        float depth = clamp((uWaterY - vW.y) / 4.0, 0.0, 1.0);
-        vec3 col = mix(uColor * 1.15, uColor * 0.45, depth);
-        float a = 0.22 + depth * 0.28 + fres * 0.35;
-        gl_FragColor = vec4(col, a);
-      }`,
-  });
-}
-function addWater(root, R, H) {
-  waterY = H * WATER_BASE;
-  const prof = [];
-  for (let i = 0; i <= 40; i++) { const y = 0.2 + (H - 0.2) * i / 40; prof.push(new THREE.Vector2(Math.max(0.05, bowlRadiusAt(y, R, H) - 0.04), y)); }
-  waterMat = makeWaterMat(); waterMat.uniforms.uWaterY.value = waterY;
-  waterBody = new THREE.Mesh(new THREE.LatheGeometry(prof, 72), waterMat); waterBody.renderOrder = 3; root.add(waterBody);
-  const surfMat = new THREE.ShaderMaterial({
-    transparent: true, depthWrite: false, side: THREE.DoubleSide,
-    uniforms: { uTime: { value: 0 }, uColor: { value: new THREE.Color(0xa8e7ff) } },
-    vertexShader: /* glsl */`uniform float uTime; varying vec2 vUv; varying float vW;
-      void main(){ vUv = uv; vec3 p = position; p.y += sin(uv.x * 18.0 + uTime * 2.2) * 0.035 + sin(uv.y * 16.0 + uTime * 1.7) * 0.025; vW = p.y; gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0); }`,
-    fragmentShader: /* glsl */`uniform vec3 uColor; varying vec2 vUv; varying float vW;
-      void main(){ float fres = 0.35 + 0.4 * pow(abs(vUv.y), 0.4); gl_FragColor = vec4(uColor, 0.38 + fres * 0.15); }`,
-  });
-  waterSurf = new THREE.Mesh(new THREE.CircleGeometry(bowlRadiusAt(waterY, R, H) - 0.05, 72), surfMat);
-  waterSurf.rotation.x = -Math.PI / 2; waterSurf.position.y = waterY; waterSurf.renderOrder = 4; root.add(waterSurf);
-  const bgeo = new THREE.SphereGeometry(1, 10, 8);
-  const bmat = new THREE.MeshPhysicalMaterial({ color: 0xd8f4ff, transparent: true, opacity: 0.45, roughness: 0.1, clearcoat: 1, depthWrite: false });
-  bubbles = new THREE.InstancedMesh(bgeo, bmat, 90); bubbles.frustumCulled = false; bubbles.renderOrder = 5; root.add(bubbles);
-  bubblePhase = new Float32Array(90);
-  for (let i = 0; i < 90; i++) bubblePhase[i] = Math.random() * 100;
-  splashPool = [];
-  for (let i = 0; i < 8; i++) {
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.4, 0.04, 8, 24), new THREE.MeshBasicMaterial({ color: 0xc8f2ff, transparent: true, opacity: 0, depthWrite: false }));
-    ring.rotation.x = Math.PI / 2; ring.visible = false; ring.userData = { t: 0, life: 0 }; root.add(ring); splashPool.push(ring);
-  }
-}
-function spawnSplash(x, z) {
-  const ring = splashPool.find((s) => !s.visible || s.userData.life <= 0); if (!ring) return;
-  ring.visible = true; ring.position.set(x, waterY + 0.02, z); ring.scale.set(0.4, 0.4, 0.4);
-  ring.material.opacity = 0.7; ring.userData.life = 1; ring.userData.t = 0;
-}
-function updateWater(dt, now) {
-  if (!waterBody || !M) return;
-  const { R, H } = M;
-  waterMat.uniforms.uWaterY.value = waterY; waterMat.uniforms.uTime.value = now;
-  if (waterSurf.material.uniforms) waterSurf.material.uniforms.uTime.value = now;
-  const sr = Math.max(0.2, bowlRadiusAt(waterY, R, H) - 0.05);
-  waterSurf.scale.set(sr / (waterSurf.geometry.parameters.radius || sr), 1, sr / (waterSurf.geometry.parameters.radius || sr));
-  waterSurf.position.y = waterY;
-  const dummy = new THREE.Object3D();
-  for (let i = 0; i < 90; i++) {
-    const ph = bubblePhase[i];
-    const t = now * 0.00035 + ph;
-    const y = 0.3 + ((t * (0.6 + (ph % 1) * 0.8)) % Math.max(0.4, waterY - 0.35));
-    const a = ph * 5.1 + y * 0.4, rad = bowlRadiusAt(y, R, H) * (0.15 + (ph % 1) * 0.55);
-    const sc = 0.04 + (ph % 1) * 0.06;
-    dummy.position.set(Math.cos(a) * rad, y, Math.sin(a) * rad); dummy.scale.setScalar(sc); dummy.updateMatrix();
-    bubbles.setMatrixAt(i, dummy.matrix);
-  }
-  bubbles.instanceMatrix.needsUpdate = true;
-  for (const ring of splashPool) {
-    if (!ring.visible) continue;
-    ring.userData.t += dt; ring.userData.life -= dt * 1.6;
-    const k = 0.5 + ring.userData.t * 2.2; ring.scale.set(k, k, k);
-    ring.material.opacity = Math.max(0, ring.userData.life) * 0.65;
-    ring.position.y = waterY + 0.03;
-    if (ring.userData.life <= 0) ring.visible = false;
-  }
-}
+function spawnSplash(x, z) { if (aq) aq.splash(x, z); }
+function updateWater(dt, now) { if (aq) aq.update(now, dt, waterY, bucketX, state === 'run' || state === 'count'); }
 
 
 /* ---------- camera fit ---------- */
@@ -373,12 +141,12 @@ function resize() {
   renderer.setPixelRatio(Math.min(devicePixelRatio || 1, M.dpr));
   renderer.setSize(w, h, false);
   camera.aspect = w / h;
-  const top = M.H + BUCKET_UP + 1.45, bottom = -0.55, halfW = Math.max(M.R * 1.35 + 1.15, bowlRadiusAt(M.H * 0.4, M.R, M.H) * 0.85 + 0.4);
-  const cy = (top + bottom) / 2 - 0.2, hh = (top - bottom) / 2;
+  // 水槽が画面いっぱいに見えるように（縦長のスマホも横長のPCも）。上にバケツ、下に台。
+  const top = M.H + BUCKET_UP + 1.55, bottom = -1.0, halfW = M.hx + 0.3;
+  const cy = (top + bottom) / 2, hh = (top - bottom) / 2;
   const vt = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
-  const portrait = w < h;
-  const dist = Math.max(hh / vt, halfW / (vt * camera.aspect)) * (portrait ? 1.0 : 1.04) + M.R;
-  camera.position.set(0, cy + dist * 0.16, dist); camera.lookAt(0, cy - 0.1, 0); camera.updateProjectionMatrix();
+  const dist = Math.max(hh / vt, halfW / (vt * camera.aspect) + M.hz) * 1.01;
+  camera.position.set(0, cy + dist * 0.07, dist); camera.lookAt(0, cy - 0.15, 0); camera.updateProjectionMatrix();
 }
 addEventListener('resize', resize);
 
@@ -390,7 +158,7 @@ let fpsSamples = 0, fpsSum = 0, deviceName = '判定中…', lastTick = 0, newKi
 detectDevice().then((d) => { deviceName = d; $('device-name').textContent = d; });
 
 /* ---------- physics worker ---------- */
-const worker = new Worker(new URL('./physics-worker.js?v=20261206192552', import.meta.url), { type: 'module' });
+const worker = new Worker(new URL('./physics-worker.js?v=20261206201824', import.meta.url), { type: 'module' });
 let physReady = false, physVersion = '';
 function postW(m, tr) { worker.postMessage(m, tr || []); }
 worker.onerror = (e) => { console.error('physics worker error', e.message || e); };
@@ -414,9 +182,7 @@ function writeLook(at, slot, id, swim) {
   at.shape.setXYZW(slot, k.ear, k.tail, k.width, catPhase(id));
 }
 function isSwimming(x, y, z) {
-  if (!M || y > waterY + M.r) return false;
-  const rad = bowlRadiusAt(Math.max(0, y), M.R, M.H) - 0.02;
-  return y > 0.12 && y < M.H + M.r && x * x + z * z < rad * rad;
+  return !!M && y <= waterY + M.r && inTankBox(x, y, z, M.hx, M.hz, M.H, M.r);
 }
 
 function writeMatrix(arr, slot, pose, p, s) {
@@ -451,6 +217,7 @@ function applySnap(m) {
   inside = m.inside; totalSteps = m.steps; stepsPerSec = m.sps;
   if (m.waterY != null) waterY = m.waterY; if (m.swimN != null) snapSwim = m.swimN;
   ensureCap(n);
+  if (aq) aq.updateGrid(pose, n);
   const draw = Math.min(n, instCap), r = M.r * 1.08;
   if (!catsHi) { postW({ t: 'buf', pose, ids }, [pose.buffer, ids.buffer]); return; }
   const cx = camera.position.x, cy = camera.position.y, cz = camera.position.z;
@@ -500,7 +267,7 @@ function clearCats() { if (catsHi) catsHi.count = 0; if (catsLo) catsLo.count = 
 const ray = new THREE.Raycaster(), plane = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0), hit = new THREE.Vector3(), ndc = new THREE.Vector2();
 function pointerToX(e) {
   ndc.set((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1); ray.setFromCamera(ndc, camera);
-  if (ray.ray.intersectPlane(plane, hit)) bucketTarget = THREE.MathUtils.clamp(hit.x, -M.R * 1.1, M.R * 1.1);
+  if (ray.ray.intersectPlane(plane, hit)) bucketTarget = THREE.MathUtils.clamp(hit.x, -M.bx, M.bx);
 }
 let dragging = false;
 canvas.addEventListener('pointerdown', (e) => { if (state !== 'run' && state !== 'count') return; dragging = true; canvas.setPointerCapture(e.pointerId); pointerToX(e); });
@@ -602,11 +369,11 @@ function loop(now) {
   if (dt > 0) fpsEma += (1 / dt - fpsEma) * 0.05;
   // bucket: x follows input; tilt ∝ x (左=反時計回り / 右=時計回り), plus a little lean while moving
   keyDir = (keys.has('arrowright') || keys.has('d') ? 1 : 0) - (keys.has('arrowleft') || keys.has('a') ? 1 : 0);
-  if (keyDir) bucketTarget = THREE.MathUtils.clamp(bucketTarget + keyDir * 6 * dt, -M.R * 1.1, M.R * 1.1);
+  if (keyDir) bucketTarget = THREE.MathUtils.clamp(bucketTarget + keyDir * Math.max(6, M.bx * 2.4) * dt, -M.bx, M.bx);
   const prevX = bucketX;
   bucketX += (bucketTarget - bucketX) * Math.min(1, dt * 12);
   bucketVel = dt > 0 ? (bucketX - prevX) / dt : 0;
-  const xMax = M.R * 1.1;
+  const xMax = M.bx;
   const tiltTarget = -THREE.MathUtils.clamp(bucketX / xMax, -1, 1) * 0.5 - THREE.MathUtils.clamp(bucketVel * 0.05, -0.18, 0.18);
   bucketRot += (tiltTarget - bucketRot) * Math.min(1, dt * 10);
   if (bucket) { bucket.position.x = bucketX; bucket.rotation.z = bucketRot; bucket.position.y = M.H + BUCKET_UP + Math.sin(now / 400) * 0.04; postW({ t: 'bucket', x: bucketX, y: bucket.position.y, rot: bucketRot, vel: bucketVel }); }
@@ -680,4 +447,4 @@ rank.fetchMe().then((r) => { if (r && r.bests) { for (const m in r.bests) setBes
 /* ---------- boot: title shows a slow demo pour ---------- */
 buildWorld(curMode, true); refreshTitle(); show('screen-title');
 requestAnimationFrame(loop);
-window.__nb = { get state() { return state; }, get inside() { return inside; }, get poured() { return poured; }, get cats() { return snapN; }, get hi() { return catsHi ? catsHi.count : 0; }, get lo() { return catsLo ? catsLo.count : 0; }, get rate() { return catsPerSec; }, get sps() { return stepsPerSec; }, get ticks() { return totalSteps; }, get phys() { return physVersion; }, get waterY() { return waterY; }, get swim() { return snapSwim; }, perf, get bucketRot() { return bucketRot; }, get device() { return deviceName; }, get token() { return token; }, kindInfo , get camera() { return camera; }, get sample() { return lastSample; }, hideWater() { if (waterBody) waterBody.visible = false; if (waterSurf) waterSurf.visible = false; if (bubbles) bubbles.visible = false; for (const r of splashPool) r.visible = false; } };
+window.__nb = { get state() { return state; }, get inside() { return inside; }, get poured() { return poured; }, get cats() { return snapN; }, get hi() { return catsHi ? catsHi.count : 0; }, get lo() { return catsLo ? catsLo.count : 0; }, get rate() { return catsPerSec; }, get sps() { return stepsPerSec; }, get ticks() { return totalSteps; }, get phys() { return physVersion; }, get waterY() { return waterY; }, get swim() { return snapSwim; }, perf, get bucketRot() { return bucketRot; }, get device() { return deviceName; }, get token() { return token; }, kindInfo , get camera() { return camera; }, get sample() { return lastSample; }, hideWater() { if (aq) aq.hideWater(); }, hideFish() { if (aq) aq.hideFish(); }, get fish() { return aq ? aq.fish.count : 0; }, get fishTris() { return aq ? aq.fish.tris : 0; }, get dims() { return { hx: M.hx, hz: M.hz, H: M.H, bx: M.bx }; } };

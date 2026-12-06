@@ -2,7 +2,7 @@
 // 処理制限なし: ステップ回数・注ぐ数・ねこの数に上限はない。数ミリ秒ごとに一瞬だけ手を離すのは
 // 「バケツ位置などのメッセージを受け取るため」で、待ち時間は入れない（スロットルではない）。
 import RAPIER from './vendor/rapier.mjs';
-import { createSim, catKind, DT } from './physics-core.js?v=20261206192552';
+import { createSim, catKind, DT } from './physics-core.js?v=20261206201824';
 
 const RUN_MS = 60000, CHUNK_MS = 6, SNAP_MS = 16;
 let sim = null, mode = 'idle', initP = null; // idle | demo | run | settle
