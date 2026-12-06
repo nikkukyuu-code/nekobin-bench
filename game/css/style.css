@@ -34,10 +34,8 @@ h1 span { color: var(--or); }
 .hud-count .hud-count-l { display: block; font-size: 11px; font-weight: 700; opacity: .75; }
 .hud-count b { font-size: 34px; color: var(--or); line-height: 1; }
 .hud-count span { font-weight: 700; margin-left: 2px; }
-.hud-fill { display: flex; align-items: center; gap: 6px; font-size: 12px; margin: 4px 0; }
-.hud-fill .bar { flex: 1; height: 9px; min-width: 70px; background: #f3e1cc; border-radius: 9px; overflow: hidden; }
-.hud-fill i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #ffc46b, #ff7a2a); border-radius: 9px; transition: width .2s; }
-.hud-fill i.over { background: linear-gradient(90deg, #ff5d8f, #ff2d55); }
+.hud-live { display: flex; align-items: baseline; gap: 4px; font-size: 12px; margin: 4px 0; }
+.hud-live b { font-size: 18px; color: var(--or); }
 .hud-kinds { font-size: 12px; }
 .hud-kinds small { opacity: .7; }
 .hud-time span, .hud-best span { font-size: 11px; display: block; opacity: .75; }

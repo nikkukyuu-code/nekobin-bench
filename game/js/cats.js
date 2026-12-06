@@ -1,4 +1,4 @@
-// ねこ瓶ベンチ — 1000 kinds of cats, 48 facial expressions (canvas atlas), 30 land + 18 swim motions (vertex shader).
+// ねこ瓶ベンチ — 1000 kinds of cats, 48 facial expressions, 30 land + 18 swim motions, 30 cute static poses (vertex shader).
 // Everything is drawn by ONE InstancedMesh + ONE ShaderMaterial so thousands of cats stay cheap.
 import * as THREE from './vendor/three.module.min.js';
 
@@ -27,6 +27,17 @@ export const MOTIONS = ['いきする', 'しっぽふりふり', 'しっぽく�
   'すいすい滑空', 'ごろりんロール', '壁沿いすいすい', '急浮上', 'もぐりこみ', 'ぱたぱたキック', 'ゆらゆら浮遊', 'らせん泳ぎ',
   'びゅんとダッシュ', 'ひらりターン'];
 export const LAND_MOTIONS = 30, SWIM_MOTIONS = 18, FACE_COLS = 6, FACE_ROWS = 8, LAND_FACES = 30, SWIM_FACES = 18;
+export const POSES = [
+  'おててあわせ', 'ばんざい', 'こたつまんまる', 'あおむけヘソ天', 'ハートしっぽ',
+  'てふり', 'いないいないばー', 'のびー', 'おすわり', 'あごてのせ',
+  'ちんきん', 'ぺたんこ', 'かたあしピーン', 'みみぺたん', 'しっぽピン',
+  'ほっぺてのせ', 'おじぎ', 'うさぎさん', 'だきつき', 'ふんぞりかえり',
+  'うつぶせねんね', 'まるまり', 'ひこうき', 'おててモグモグ', 'いねむり',
+  'えびぞり', 'しっぽまきつき', 'おすわりてふり', 'かえるすわり', 'のぞきこみ',
+];
+export const POSE_N = 30;
+export const catPose = (id) => hash(id * 11 + 29) % POSE_N;
+
 
 function hash(n) { n = (n ^ 61) ^ (n >>> 16); n = (n + (n << 3)) | 0; n ^= n >>> 4; n = Math.imul(n, 0x27d4eb2d); n ^= n >>> 15; return n >>> 0; }
 
@@ -259,6 +270,7 @@ attribute float aPart;
 attribute vec3 aCol1; attribute vec3 aCol2; attribute vec3 aCol3;
 attribute vec4 aParams; // pattern, face, motion, accessory mask
 attribute vec4 aShape;  // ear, tail, width, phase
+attribute float aPose;  // 0..29 static cute pose (held while swimming or resting)
 uniform float uTime; uniform float uAnimFrom;
 varying vec3 vN; varying vec3 vObj; varying vec3 vC1; varying vec3 vC2; varying vec3 vC3; varying vec2 vUv; varying float vPart; varying float vPat; varying float vFace; varying vec3 vView;
 mat2 rot(float a){ float c=cos(a), s=sin(a); return mat2(c,-s,s,c); }
@@ -276,6 +288,120 @@ void main(){
   if (part > 1.5 && part < 2.5) { vec3 b = vec3(sign(p.x) * 0.36, 0.64, 0.0); p = b + (p - b) * aShape.x; }
   if (part > 2.5 && part < 3.5) { vec3 b = vec3(0.0, -0.5, -0.5); p = b + (p - b) * aShape.y; }
   p.x *= aShape.z;
+  // static cute poses (全ねこ。動きとは別。泳ぎ中も休憩中もこの形を保つ)
+  {
+    int pose = int(aPose + 0.5);
+    bool headish = (part > 0.5 && part < 2.5) || (part > 4.5 && part < 5.5) || part > 7.5;
+    bool tail = part > 2.5 && part < 3.5, ears = part > 1.5 && part < 2.5, paws = part > 3.5 && part < 4.5;
+    bool front = paws && p.z > 0.05, back = paws && p.z < 0.05;
+    vec3 hp = vec3(0.0, 0.22, 0.05), tp = vec3(0.0, -0.48, -0.48), eb = vec3(sign(p.x) * 0.36, 0.64, 0.0);
+    if (pose == 0) { // おててあわせ
+      if (front) { p.x *= 0.16; p.y += 1.05; p.z += 0.28; }
+      if (back) p.y += 0.04;
+    } else if (pose == 1) { // ばんざい
+      if (front) { p.y += 1.58; p.x += sign(p.x) * 0.48; p.z += 0.1; }
+      if (headish) { vec3 q = p - hp; q.yz = rot(-0.18) * q.yz; p = hp + q; }
+    } else if (pose == 2) { // こたつまんまる
+      p.y = mix(p.y, p.y * 0.62 - 0.12, 0.85); p.xz *= 1.18;
+      if (paws) { p.y += 0.22; p.xz *= 0.55; }
+      if (tail) { vec3 q = p - tp; q.xy = rot(1.4) * q.xy; p = tp + q; p.z += 0.25; }
+    } else if (pose == 3) { // あおむけヘソ天
+      p.yz = rot(3.1416) * p.yz; n.yz = rot(3.1416) * n.yz; p.y += 0.55;
+      if (paws) { p.y += 0.25; p.x += sign(p.x) * 0.12; }
+    } else if (pose == 4) { // ハートしっぽ
+      if (tail) { vec3 q = p - tp; float t = clamp(length(q) / 0.95, 0.0, 1.0);
+        q.yz = rot(1.15) * q.yz; q.x += 0.58 + sin(t * 6.2831) * 0.28; q.y += 0.28 + abs(sin(t * 3.1416)) * 0.2;
+        p = tp + q; }
+    } else if (pose == 5) { // てふり
+      if (front && p.x > 0.0) { p.y += 1.45; p.x += 0.28; p.z += 0.12; }
+    } else if (pose == 6) { // いないいないばー
+      if (front) { p.y += 1.12; p.x *= 0.32; p.z += 0.42; }
+    } else if (pose == 7) { // のびー
+      p.z *= 1.55; p.y *= 0.78;
+      if (front) { p.z += 0.62; p.y -= 0.06; }
+      if (back) { p.z -= 0.5; }
+      if (tail) { vec3 q = p - tp; q.yz = rot(0.85) * q.yz; p = tp + q; }
+      if (headish) { vec3 q = p - hp; q.yz = rot(-0.22) * q.yz; p = hp + q; p.z += 0.12; }
+    } else if (pose == 8) { // おすわり
+      if (back) { p.y += 0.18; p.z += 0.42; p.x += sign(p.x) * 0.06; }
+      if (front) { p.z += 0.22; p.y += 0.1; }
+      if (headish) p.y += 0.1;
+      p.y += 0.08;
+    } else if (pose == 9) { // あごてのせ
+      if (front) { p.x *= 0.28; p.y += 0.95; p.z += 0.38; p.y = mix(p.y, 0.06, 0.4); }
+      if (headish) { vec3 q = p - hp; q.yz = rot(0.42) * q.yz; p = hp + q; p.y -= 0.1; }
+    } else if (pose == 10) { // ちんきん
+      if (back && p.x > 0.0) { p.y += 1.05; p.x += 0.5; p.z += 0.1; }
+      if (back && p.x < 0.0) { p.y += 0.16; p.z += 0.28; }
+      if (front) { p.x *= 0.45; p.y += 0.1; p.z += 0.14; }
+      if (tail) { vec3 q = p - tp; q.xy = rot(1.2) * q.xy; p = tp + q; p.z += 0.2; }
+      if (headish) p.y += 0.06;
+    } else if (pose == 11) { // ぺたんこ
+      p.y = p.y * 0.5 - 0.18; p.xz *= 1.28;
+      if (paws) { p.y += 0.28; p.xz *= 0.7; }
+    } else if (pose == 12) { // かたあしピーン
+      if (front && p.x > 0.0) { p.z += 0.85; p.y += 0.16; p.x += 0.22; }
+    } else if (pose == 13) { // みみぺたん
+      if (ears) { vec3 q = p - eb; q.xy = rot(sign(p.x) * 1.65) * q.xy; p = eb + q; p.y -= 0.18; p.x += sign(p.x) * 0.08; }
+    } else if (pose == 14) { // しっぽピン
+      if (tail) { vec3 q = p - tp; q.yz = rot(1.72) * q.yz; q.x += 0.58; p = tp + q; p.y += 0.22; }
+    } else if (pose == 15) { // ほっぺてのせ
+      if (front) { p.y += 1.22; p.x += sign(p.x) * 0.12; p.z += 0.32; p.x *= 0.85; }
+    } else if (pose == 16) { // おじぎ
+      if (headish) { vec3 q = p - hp; q.yz = rot(1.05) * q.yz; p = hp + q; p.y -= 0.06; }
+      if (front) p.z += 0.16;
+      if (back) p.y += 0.08;
+      if (tail) { vec3 q = p - tp; q.yz = rot(0.55) * q.yz; p = tp + q; }
+    } else if (pose == 17) { // うさぎさん
+      if (ears) { vec3 q = p - eb; q.x *= 0.62; q.y *= 1.35; p = eb + q; p.y += 0.16; p.x *= 0.92; }
+      if (back) { p.y += 0.22; p.z += 0.1; }
+      if (front) { p.x *= 0.35; p.y += 0.1; p.z += 0.08; }
+    } else if (pose == 18) { // だきつき
+      if (front) { p.x *= 0.35; p.z += 0.22; p.y += 0.95; p.x += sign(p.x) * 0.06; }
+    } else if (pose == 19) { // ふんぞりかえり
+      p.yz = rot(-0.72) * p.yz; n.yz = rot(-0.72) * n.yz; p.y += 0.22;
+      if (front) { p.y += 0.2; p.z += 0.08; }
+      if (tail) { vec3 q = p - tp; q.yz = rot(0.4) * q.yz; p = tp + q; }
+    } else if (pose == 20) { // うつぶせねんね
+      p.y *= 0.72; if (headish) { vec3 q = p - hp; q.xz = rot(0.7) * q.xz; q.yz = rot(0.35) * q.yz; p = hp + q; p.y -= 0.1; }
+      if (paws) p.y += 0.1;
+    } else if (pose == 21) { // まるまり
+      p *= 0.78; p.y -= 0.12; p.xz *= 1.22;
+      if (paws) { p.y += 0.28; p.xz *= 0.42; }
+      if (tail) { vec3 q = p - tp; q.xy = rot(2.2) * q.xy; p = tp + q; p.z += 0.35; }
+      if (headish) { p.y -= 0.08; p.z += 0.06; }
+    } else if (pose == 22) { // ひこうき
+      if (front) { p.x += sign(p.x) * 0.7; p.y += 0.95; p.z += 0.04; }
+      if (tail) { vec3 q = p - tp; q.yz = rot(0.45) * q.yz; p = tp + q; }
+    } else if (pose == 23) { // おててモグモグ
+      if (front) { p.x *= 0.22; p.y += 1.02; p.z += 0.48; p.y = mix(p.y, 0.12, 0.35); }
+    } else if (pose == 24) { // いねむり
+      if (headish) { vec3 q = p - hp; q.yz = rot(0.55) * q.yz; q.xy = rot(0.45) * q.xy; p = hp + q; }
+      if (ears) p.y -= 0.04;
+      if (front) p.y += 0.04;
+    } else if (pose == 25) { // えびぞり
+      if (headish) { vec3 q = p - hp; q.yz = rot(-0.95) * q.yz; p = hp + q; p.y += 0.08; }
+      if (tail) { vec3 q = p - tp; q.yz = rot(1.25) * q.yz; q.x += 0.18; p = tp + q; }
+      if (paws) p.y += 0.12;
+    } else if (pose == 26) { // しっぽまきつき
+      if (tail) { vec3 q = p - tp; float t = clamp(length(q) / 0.9, 0.0, 1.0);
+        q.yz = rot(0.9) * q.yz; q.xz = rot(t * 5.2) * q.xz; q.y += 0.2 + sin(t * 3.14) * 0.18; q.x += 0.15;
+        p = tp + q; }
+    } else if (pose == 27) { // おすわりてふり
+      if (back) { p.y += 0.2; p.z += 0.36; }
+      if (front && p.x > 0.0) { p.y += 1.42; p.x += 0.22; p.z += 0.08; }
+      if (front && p.x < 0.0) { p.y += 0.1; p.z += 0.16; }
+      if (headish) p.y += 0.08;
+    } else if (pose == 28) { // かえるすわり
+      if (back) { p.x += sign(p.x) * 0.42; p.y += 0.14; p.z += 0.12; }
+      if (front) { p.x += sign(p.x) * 0.32; p.y += 0.12; p.z += 0.1; }
+      if (headish) p.y += 0.04;
+    } else if (pose == 29) { // のぞきこみ
+      if (headish) { vec3 q = p - hp; q.yz = rot(0.85) * q.yz; p = hp + q; p.z += 0.16; p.y -= 0.08; }
+      if (front) { p.x *= 0.28; p.z += 0.32; p.y += 0.16; }
+      if (back) p.y += 0.08;
+    }
+  }
   // motions (newest cats only; older cats deep in the jar stay still → LOD)
   float on = float(gl_InstanceID) >= uAnimFrom ? 1.0 : 0.0;
   if (on > 0.5) {

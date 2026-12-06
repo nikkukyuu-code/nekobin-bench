@@ -5,7 +5,7 @@
 <!--nk-autoupdate--><script>
 /* 自動更新: 新しい版が公開されたら、安全なとき（タイトル画面など・試合中でない）だけ自動で読み込み直す。記録(localStorage)には触れない。 */
 (function () {
-  var PAGE_LABEL = '2026-12-06 20:50:36';
+  var PAGE_LABEL = '2026-12-06 21:31:27';
   var URL = '/nekobin-bench/version.json', KEY = 'nkReloadFor:nekobin-bench', EVERY = 60;
   function safe() { try { return !!(document.querySelector('#screen-title.active, #screen-ranking.active') && !(document.activeElement && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName))); } catch (e) { return false; } }
   var busy = false;
@@ -31,9 +31,9 @@
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
   <meta name="theme-color" content="#fff3e2" />
   <title>ねこ瓶ベンチ β｜3D ねこベンチマーク</title>
-  <meta name="description" content="1000種類のねこを水の中に注ぐ3D物理ベンチマーク（β版）。60秒で何匹注げるか、端末の性能で勝負！あふれたねこも全部カウント。" />
+  <meta name="description" content="1000種類のねこを開いた海に注ぐ3D物理ベンチマーク（β版）。60秒で何匹注げるか、端末の性能で勝負！落ちたねこも全部カウント。" />
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22%3E%3Ctext y=%22.9em%22 font-size=%2290%22%3E%F0%9F%90%B1%3C/text%3E%3C/svg%3E" />
-  <link rel="stylesheet" href="css/style.css?v=20261206205036" />
+  <link rel="stylesheet" href="css/style.css?v=20261206213127" />
 </head>
 <body>
   <canvas id="c"></canvas>
@@ -44,10 +44,10 @@
       <div class="beta-tag">β版</div>
       <p class="kicker">3D ねこベンチマーク</p>
       <h1>ねこ瓶<span>ベンチ</span></h1>
-      <p class="lead">60秒で何匹注げるか！ あふれたり外に落ちたねこも全部カウント。端末が速いほどたくさん注げる。<br />ねこは全<b>1000種類</b>。図鑑 <b id="dex-title">0/1000種</b></p>
+      <p class="lead">60秒で何匹注げるか！ 水底の山からころがり落ちたねこも全部カウント。端末が速いほどたくさん注げる。<br />ねこは全<b>1000種類</b>。図鑑 <b id="dex-title">0/1000種</b></p>
       <div class="modes">
-        <button type="button" class="mode-card" id="card-pc"><span class="mc-ico">💻</span><b>PC版</b><small>超ミニねこ・大容量</small><small>容量ライン 1000匹</small><span class="mc-best">ベスト <b id="best-pc">0匹</b></span></button>
-        <button type="button" class="mode-card" id="card-mobile"><span class="mc-ico">📱</span><b>モバイル版</b><small>ミニねこ・スマホ最適化</small><small>容量ライン 700匹</small><span class="mc-best">ベスト <b id="best-mobile">0匹</b></span></button>
+        <button type="button" class="mode-card" id="card-pc"><span class="mc-ico">💻</span><b>PC版</b><small>超ミニねこ</small><span class="mc-best">ベスト <b id="best-pc">0匹</b></span></button>
+        <button type="button" class="mode-card" id="card-mobile"><span class="mc-ico">📱</span><b>モバイル版</b><small>ミニねこ・スマホ最適化</small><span class="mc-best">ベスト <b id="best-mobile">0匹</b></span></button>
       </div>
       <button type="button" id="btn-start" class="big-btn">モバイル版でスタート</button>
       <button type="button" id="btn-ranking" class="sub-btn">🏆 ランキング</button>
@@ -60,7 +60,7 @@
   <section id="screen-game" class="screen">
     <div class="hud-l panel">
       <div class="hud-count"><span class="hud-count-l">注いだ数</span><b id="hud-count">0</b><span>匹</span></div>
-      <div class="hud-fill"><span>充填</span><div class="bar"><i id="hud-bar"></i></div><b id="hud-pct">0%</b></div>
+      <div class="hud-live"><span>いま</span><b id="hud-live">0</b><span>匹</span></div>
       <div class="hud-kinds"><span>種類</span> <b id="hud-kinds">0/1000種</b> <small id="hud-run-kinds">今回 0種</small></div>
     </div>
     <div class="hud-r panel">
@@ -83,7 +83,7 @@
         <p class="r-mode" id="r-mode">モバイル版</p>
         <div class="r-score"><small>注いだ数</small><b id="r-score">0</b><span>匹</span></div>
         <dl>
-          <dt>充填</dt><dd id="r-pct">0%</dd>
+          <dt>いまのねこ</dt><dd id="r-live">0匹</dd>
           <dt>ベスト</dt><dd id="r-best">0匹</dd>
           <dt>種類</dt><dd id="r-kinds">0種</dd>
           <dt>平均FPS</dt><dd id="r-fps">0</dd>
@@ -99,7 +99,7 @@
   <section id="screen-ranking" class="screen">
     <div class="rk-card">
       <header><button type="button" id="btn-rk-back" class="back">◀ 戻る</button><h2>🏆 ランキング</h2></header>
-      <p class="rk-desc">60秒で注いだねこの数（あふれて外に出た分も全部含む。多いほど上位）。端末名は自動で表示されます。</p>
+      <p class="rk-desc">60秒で注いだねこの数（水底から落ちた分も全部含む。多いほど上位）。端末名は自動で表示されます。</p>
       <div class="rk-nick">
         <label for="rk-nick-input">ニックネーム</label>
         <div class="rk-nick-row"><input type="text" id="rk-nick-input" maxlength="12" autocomplete="off" enterkeyhint="done" placeholder="名無し" /><button type="button" id="btn-rk-nick-save" class="rk-save">変更</button></div>
@@ -113,6 +113,6 @@
     </div>
   </section>
 
-  <script type="module" src="js/main.js?v=20261206205036"></script>
+  <script type="module" src="js/main.js?v=20261206213127"></script>
 </body>
 </html>

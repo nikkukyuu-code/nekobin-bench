@@ -1,6 +1,6 @@
 // ねこ瓶ベンチ — 水中の景色（描画専用）。水槽のガラスや枠は描かない。画面全体が海の中。魚は出さない。
 import * as THREE from './vendor/three.module.min.js';
-import { FLOOR_Y, BUCKET_UP, LEDGE, tankDecor, tableSize, oceanSurface } from './physics-core.js?v=20261206205036';
+import { FLOOR_Y, seabedDecor, seabedSize, oceanSurface } from './physics-core.js?v=20261206213127';
 
 const mulberry = (a) => () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
 
@@ -33,7 +33,7 @@ export function buildUnderwater(root, d) {
   const { hx, hz, H } = d;
   const rnd = mulberry(20261206);
   const oceanY = oceanSurface(H);
-  const { tw, td } = tableSize(hx, hz);
+  const { tw, td } = seabedSize(hx, hz);
   const group = new THREE.Group(); root.add(group);
   const aq = { oceanY, group, parts: {} };
 
@@ -54,7 +54,7 @@ export function buildUnderwater(root, d) {
   });
   const dome = new THREE.Mesh(backGeo, backMat); dome.frustumCulled = false; group.add(dome);
 
-  // 水底（見えない囲いより広く、海の底に見えるように）
+  // 水底（画面より広く、海の底に見えるように）
   const sandW = Math.max(tw, hx * 2 + 8) + 10, sandD = Math.max(td, hz * 2 + 8) + 10;
   const sandT = sandTexture(); sandT.repeat.set(sandW / 2.2, sandD / 2.2);
   const sand = new THREE.Mesh(new THREE.PlaneGeometry(sandW, sandD, 24, 16), new THREE.MeshStandardMaterial({ map: sandT, roughness: 0.92, metalness: 0.02, color: 0xf0e0b8 }));
@@ -80,7 +80,7 @@ export function buildUnderwater(root, d) {
     m.position.set(x, y, z); m.rotation.set(rnd() * 2, rnd() * 6, rnd() * 2);
     m.scale.set(1, 0.7 + rnd() * 0.5, 0.85 + rnd() * 0.3); m.castShadow = true; m.receiveShadow = true; group.add(m);
   };
-  for (const d0 of tankDecor(hx, hz, H)) {
+  for (const d0 of seabedDecor(hx, hz)) {
     if (d0.type === 'rock') addRock(d0.x, d0.y, d0.z, d0.r, rockMat);
     else {
       const mat = new THREE.MeshStandardMaterial({ color: coralPal[Math.floor(rnd() * coralPal.length)], roughness: 0.55, metalness: 0.04 });
@@ -94,7 +94,7 @@ export function buildUnderwater(root, d) {
   }
   // 囲いの外の岩（見た目だけ。水槽っぽくならないように散らす）
   for (let i = 0; i < 8; i++) {
-    const ang = i * 0.9 + rnd(), rad = Math.max(hx, hz) + 1.2 + rnd() * LEDGE * 0.8;
+    const ang = i * 0.9 + rnd(), rad = Math.max(hx, hz) + 1.4 + rnd() * 2.0;
     addRock(Math.cos(ang) * rad, FLOOR_Y + 0.25 + rnd() * 0.2, Math.sin(ang) * rad * 0.7, 0.35 + rnd() * 0.45, rockMat);
   }
 
@@ -115,9 +115,7 @@ export function buildUnderwater(root, d) {
   const dummy = new THREE.Object3D();
   const greens = [new THREE.Color(0x2f8a4a), new THREE.Color(0x1f6a48), new THREE.Color(0x3aaa62), new THREE.Color(0x1a5a40)];
   for (let i = 0; i < weedN; i++) {
-    const inside = i < weedN * 0.55;
-    const x = inside ? (rnd() * 2 - 1) * (hx - 0.5) : (rnd() * 2 - 1) * (tw / 2 - 0.2);
-    const z = inside ? (rnd() * 2 - 1) * (hz - 0.4) : (rnd() * 2 - 1) * (td / 2 - 0.2);
+    const x = (rnd() * 2 - 1) * (tw / 2 - 0.3), z = (rnd() * 2 - 1) * (td / 2 - 0.3);
     const h = 0.7 + rnd() * 1.6; dummy.position.set(x, FLOOR_Y, z); dummy.rotation.y = rnd() * 6; dummy.scale.set(0.7 + rnd() * 0.8, h, 1); dummy.updateMatrix();
     weed.setMatrixAt(i, dummy.matrix);
     const c = greens[i % greens.length]; wCol.setXYZ(i, c.r, c.g, c.b); wPh.setX(i, rnd() * 6.28);
@@ -161,7 +159,7 @@ export function buildUnderwater(root, d) {
   const bubbles = new THREE.InstancedMesh(bubGeo, bubMat, NB);
   const bub = [];
   for (let i = 0; i < NB; i++) {
-    bub.push({ x: (rnd() * 2 - 1) * (hx + LEDGE), z: (rnd() * 2 - 1) * (hz + LEDGE), ph: rnd() * 100, spd: 0.25 + rnd() * 0.55, sz: 0.03 + rnd() * 0.08, wob: rnd() * 6 });
+    bub.push({ x: (rnd() * 2 - 1) * (tw / 2), z: (rnd() * 2 - 1) * (td / 2), ph: rnd() * 100, spd: 0.25 + rnd() * 0.55, sz: 0.03 + rnd() * 0.08, wob: rnd() * 6 });
   }
   bubbles.frustumCulled = false; bubbles.renderOrder = 5; group.add(bubbles);
 

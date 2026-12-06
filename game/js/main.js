@@ -1,12 +1,12 @@
 // ねこ瓶ベンチ — 3D ねこ注ぎベンチマーク (three.js 描画 + Rapier 物理を Web Worker で全力実行)
 import * as THREE from './vendor/three.module.min.js';
-import { catKind, catFace, catMotion, catPhase, catScale, BUCKET_UP, OPEN_R, OPEN_Y, FLOOR_Y, tankDims, tankArea, oceanSurface } from './physics-core.js?v=20261206205036';
-import { buildUnderwater } from './underwater.js?v=20261206205036';
-import { BUILD_TIME } from './version.js?v=20261206205036';
-import { kindInfo, makeFaceAtlas, makeCatGeometry, makeCatMaterial, FACES, MOTIONS } from './cats.js?v=20261206205036';
-import * as fx from './fx.js?v=20261206205036';
-import { detectDevice, isMobileLike } from './device.js?v=20261206205036';
-import * as rank from './rank.js?v=20261206205036';
+import { catKind, catFace, catMotion, catPhase, catScale, BUCKET_UP, OPEN_R, OPEN_Y, worldDims, oceanSurface } from './physics-core.js?v=20261206213127';
+import { buildUnderwater } from './underwater.js?v=20261206213127';
+import { BUILD_TIME } from './version.js?v=20261206213127';
+import { kindInfo, makeFaceAtlas, makeCatGeometry, makeCatMaterial, FACES, MOTIONS, POSES, catPose } from './cats.js?v=20261206213127';
+import * as fx from './fx.js?v=20261206213127';
+import { detectDevice, isMobileLike } from './device.js?v=20261206213127';
+import * as rank from './rank.js?v=20261206213127';
 
 const $ = (id) => document.getElementById(id);
 const RUN_SEC = 60;
@@ -14,11 +14,11 @@ const RUN_SEC = 60;
 // ・物理（Rapier WASM）は描画とは別スレッドの Web Worker で、固定 1/60 秒のステップを端末が回せるだけ全力で回す。
 // ・毎ステップ、バケツ底の大きな注ぎ口の「空いている場所すべて」にねこを出す（物理的に入るだけ注ぐ）。
 //   → 速い端末ほどステップ数＝注ぐ数が上限なく増え、遅い端末は自然に少なくなる。タイマーは実時間60秒。
-// ・スコア＝60秒で注いだ総数（あふれて外に出た・深く沈んだねこも全部カウント）。
-// ・capacity は「充填」表示（目安量）にだけ使う。魚は出さない。
+// ・スコア＝60秒で注いだ総数（水底の山からころがり落ちて深く沈んだねこも全部カウント）。
+// ・魚は出さない。水槽や充填％はない。ねこは元気に泳いでから水底に積もる。
 const MODES = {
-  mobile: { key: 'mobile', label: 'モバイル版', sub: 'ミニねこ・スマホ最適化', capacity: 700, r: 0.3, dpr: 2 },
-  pc: { key: 'pc', label: 'PC版', sub: '超ミニねこ・大容量', capacity: 1000, r: 0.22, dpr: 1.5 },
+  mobile: { key: 'mobile', label: 'モバイル版', sub: 'ミニねこ・スマホ最適化', r: 0.3, dpr: 2 },
+  pc: { key: 'pc', label: 'PC版', sub: '超ミニねこ', r: 0.22, dpr: 1.5 },
 };
 const MILESTONES = [100, 500, 1000, 2000, 3000, 5000, 10000, 20000, 30000, 50000, 75000, 100000, 150000, 200000, 300000, 500000, 1000000, 2000000, 5000000, 10000000];
 
@@ -66,17 +66,17 @@ const catMat = makeCatMaterial(faceTex);
 const HI_MAX = 700; // 近い・少ないねこは高ポリ。多いときは遠いねこだけ低ポリ（注ぐ数は制限しない）
 
 /* ---------- world (rebuilt per mode) ---------- */
-let M = { ...MODES.mobile, ...tankDims(0.45) }, aq = null, sceneRoot, catsHi = null, catsLo = null, bucket, instCap = 0, slotId = new Uint32Array(0);
+let M = { ...MODES.mobile, ...worldDims(0.45) }, aq = null, sceneRoot, catsHi = null, catsLo = null, bucket, instCap = 0, slotId = new Uint32Array(0);
 let snapSwim = 0, waterY = 0, lastSplashId = 0;
 let attrHi = null, attrLo = null, lodD2 = new Float32Array(0), lodIx = new Uint32Array(0);
 function buildWorld(mode, demo = false) {
   const asp = innerWidth / Math.max(1, innerHeight);
-  M = { ...MODES[mode], ...tankDims(asp, mode === 'pc') };
+  M = { ...MODES[mode], ...worldDims(asp, mode === 'pc') };
   if (sceneRoot) { scene.remove(sceneRoot); sceneRoot.traverse((o) => { if (o.geometry && o.geometry !== catGeoHi && o.geometry !== catGeoLo) o.geometry.dispose(); }); }
   sceneRoot = new THREE.Group(); scene.add(sceneRoot);
   const { hx, hz, H } = M;
   { const sc = sun.shadow.camera, e = hx + 5; sc.left = sc.bottom = -e; sc.right = sc.top = e; sc.far = 60; sc.updateProjectionMatrix(); }
-  // 画面全体が海の中（砂・岩・海藻・光の筋・泡・水面のゆらぎ）。水槽のガラスや枠は出さない。物理は同じ寸法の見えない囲い＋岩の球。
+  // 画面全体が海の中（砂・岩・海藻・光の筋・泡・水面のゆらぎ）。水槽も囲いもない。物理は広い水底＋岩の球。
   scene.background = new THREE.Color(0x15688a);
   scene.fog = new THREE.FogExp2(0x15688a, 0.016);
   aq = buildUnderwater(sceneRoot, { hx, hz, H, r: M.r });
@@ -107,12 +107,12 @@ function makeInst(geo, c, attrs) {
   const mesh = new THREE.InstancedMesh(geo, catMat, c);
   mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); mesh.count = 0; mesh.frustumCulled = false;
   geo.setAttribute('aCol1', attrs.col1); geo.setAttribute('aCol2', attrs.col2); geo.setAttribute('aCol3', attrs.col3);
-  geo.setAttribute('aParams', attrs.params); geo.setAttribute('aShape', attrs.shape);
+  geo.setAttribute('aParams', attrs.params); geo.setAttribute('aShape', attrs.shape); geo.setAttribute('aPose', attrs.pose);
   return mesh;
 }
 function makeAttrs(c) {
   const mk = (k) => { const a = new THREE.InstancedBufferAttribute(new Float32Array(c * k), k); a.setUsage(THREE.DynamicDrawUsage); return a; };
-  return { col1: mk(3), col2: mk(3), col3: mk(3), params: mk(4), shape: mk(4) };
+  return { col1: mk(3), col2: mk(3), col3: mk(3), params: mk(4), shape: mk(4), pose: mk(1) };
 }
 function ensureCap(n) {
   if (n <= instCap) return true;
@@ -128,10 +128,6 @@ function ensureCap(n) {
     if (lodD2.length < c) { lodD2 = new Float32Array(c); lodIx = new Uint32Array(c); }
     return true;
   } catch (e) { console.warn('instance buffer grow failed; drawing', instCap, e); return false; }
-}
-function capacityHeight() { // 容量（匹）ぶんのねこが入る水位の目安（充填率 ~58%）。水槽は箱なので 底面積で割るだけ
-  const need = M.capacity * (4 / 3) * Math.PI * M.r ** 3 / 0.58;
-  return Math.min(M.H - 0.2, FLOOR_Y + need / tankArea(M.hx, M.hz));
 }
 function spawnSplash(x, z) { if (aq) aq.splash(x, z); }
 function updateWater(dt, now) { if (aq) aq.update(now, dt); }
@@ -160,7 +156,7 @@ let fpsSamples = 0, fpsSum = 0, deviceName = '判定中…', lastTick = 0, newKi
 detectDevice().then((d) => { deviceName = d; $('device-name').textContent = d; });
 
 /* ---------- physics worker ---------- */
-const worker = new Worker(new URL('./physics-worker.js?v=20261206205036', import.meta.url), { type: 'module' });
+const worker = new Worker(new URL('./physics-worker.js?v=20261206213127', import.meta.url), { type: 'module' });
 let physReady = false, physVersion = '';
 function postW(m, tr) { worker.postMessage(m, tr || []); }
 worker.onerror = (e) => { console.error('physics worker error', e.message || e); };
@@ -182,6 +178,7 @@ function writeLook(at, slot, id, swim) {
   _c.setHex(k.c3); at.col3.setXYZ(slot, _c.r, _c.g, _c.b);
   at.params.setXYZW(slot, k.pattern, catFace(id, swim), catMotion(id, swim), k.accMask);
   at.shape.setXYZW(slot, k.ear, k.tail, k.width, catPhase(id));
+  at.pose.setX(slot, catPose(id));
 }
 function isSwimming(x, y, z) {
   return !!M && y <= waterY + M.r;
@@ -210,11 +207,76 @@ function nthD2(d2, ix, n, k) {
   }
 }
 /** Worker から届いた最新の姿勢を描画用インスタンスに書く。近いねこは高ポリ、遠い・大量のときは低ポリ（物理と注ぎは無関係）。 */
+let posePreviewIdx = -1, poseStudio = null;
+function ensurePoseStudio() {
+  if (poseStudio) return poseStudio;
+  poseStudio = new THREE.Group();
+  const back = new THREE.Mesh(new THREE.PlaneGeometry(22, 16), new THREE.MeshStandardMaterial({ color: 0x1c6484, roughness: 1, metalness: 0 }));
+  back.position.set(0, 1.8, -5);
+  const floor = new THREE.Mesh(new THREE.CircleGeometry(3.6, 48), new THREE.MeshStandardMaterial({ color: 0xe8dcc0, roughness: 0.95, metalness: 0 }));
+  floor.rotation.x = -Math.PI / 2; floor.position.y = 0; floor.receiveShadow = true;
+  poseStudio.add(back, floor); poseStudio.visible = false; scene.add(poseStudio);
+  return poseStudio;
+}
+function applyPosePreview() {
+  if (posePreviewIdx < 0 || !catsHi || !attrHi) return;
+  if (catsLo) { catsLo.count = 0; catsLo.visible = false; }
+  const pi = posePreviewIdx, id = 3 + ((pi * 41) % 997);
+  writeLook(attrHi, 0, id, false);
+  attrHi.pose.setX(0, pi);
+  let yaw = 0.72;
+  if (pi === 3) yaw = 0.72 + Math.PI;
+  if (pi === 4 || pi === 14 || pi === 26) yaw = 0.38;
+  if (pi === 7) yaw = 1.05;
+  const arr = catsHi.instanceMatrix.array, s = 1.05, c = Math.cos(yaw), sn = Math.sin(yaw);
+  arr[0] = c * s; arr[1] = 0; arr[2] = -sn * s; arr[3] = 0;
+  arr[4] = 0; arr[5] = s; arr[6] = 0; arr[7] = 0;
+  arr[8] = sn * s; arr[9] = 0; arr[10] = c * s; arr[11] = 0;
+  let y = 0.55;
+  if (pi === 3 || pi === 19 || pi === 25) y = 0.38;
+  if (pi === 2 || pi === 11 || pi === 20 || pi === 21) y = 0.42;
+  arr[12] = 0; arr[13] = y; arr[14] = 0; arr[15] = 1;
+  catsHi.count = 1; catsHi.visible = true; snapDirty = true;
+}
+
+function framePoseCamera() {
+  const pi = posePreviewIdx;
+  camera.near = 0.08; camera.far = 40; camera.fov = 32;
+  const flip = (pi === 3);
+  const tailish = (pi === 4 || pi === 14 || pi === 26);
+  const lie = (pi === 2 || pi === 7 || pi === 11 || pi === 20 || pi === 21);
+  const lean = (pi === 19 || pi === 25);
+  const arms = (pi === 1 || pi === 17);
+  if (flip) { camera.position.set(2.4, 2.35, 3.8); camera.lookAt(0, 0.4, 0); }
+  else if (tailish) { camera.position.set(2.7, 1.7, 3.9); camera.lookAt(0.2, 0.6, 0); }
+  else if (lean) { camera.position.set(3.2, 1.4, 3.2); camera.lookAt(0, 0.55, 0); }
+  else if (lie) { camera.position.set(3.0, 1.85, 3.6); camera.lookAt(0, 0.28, 0); }
+  else if (arms) { camera.position.set(3.15, 1.85, 4.15); camera.lookAt(0, 0.85, 0); }
+  else { camera.position.set(3.0, 1.6, 3.8); camera.lookAt(0, 0.55, 0); }
+  camera.updateProjectionMatrix();
+}
+function posePreview(pi) {
+  posePreviewIdx = ((pi | 0) % POSES.length + POSES.length) % POSES.length;
+  ensurePoseStudio().visible = true;
+  if (aq) aq.group.visible = false;
+  if (bucket) bucket.visible = false;
+  document.querySelectorAll('.screen').forEach((el) => { el.style.visibility = 'hidden'; });
+  document.body.classList.add('playing');
+  scene.background = new THREE.Color(0x1a5578);
+  scene.fog = null;
+  framePoseCamera();
+  applyPosePreview();
+  return { i: posePreviewIdx, name: POSES[posePreviewIdx] };
+}
 function applySnap(m) {
   const _t0 = performance.now();
   const n = m.n, pose = m.pose, ids = m.ids;
   lastSample = [];
-  for (let i = 0; i < Math.min(n, 16); i++) lastSample.push({ x: pose[i * 7], y: pose[i * 7 + 1], z: pose[i * 7 + 2] });
+  for (let i = 0; i < Math.min(n, 64); i++) lastSample.push({ x: pose[i * 7], y: pose[i * 7 + 1], z: pose[i * 7 + 2], id: ids[i], pose: catPose(ids[i]) });
+  if (posePreviewIdx >= 0) {
+    postW({ t: 'buf', pose, ids }, [pose.buffer, ids.buffer]);
+    return;
+  }
   if (m.mode === 'run' || state === 'run') { poured = m.poured; }
   inside = m.inside; totalSteps = m.steps; stepsPerSec = m.sps;
   if (m.waterY != null) waterY = m.waterY; if (m.swimN != null) snapSwim = m.swimN;
@@ -254,7 +316,7 @@ function applySnap(m) {
 function flushOne(mesh, attrs, count) {
   if (!mesh || !count) { if (mesh) mesh.count = 0; return; }
   mesh.instanceMatrix.clearUpdateRanges(); mesh.instanceMatrix.addUpdateRange(0, count * 16); mesh.instanceMatrix.needsUpdate = true;
-  for (const at of [attrs.col1, attrs.col2, attrs.col3, attrs.params, attrs.shape]) { at.clearUpdateRanges(); at.addUpdateRange(0, count * at.itemSize); at.needsUpdate = true; }
+  for (const at of [attrs.col1, attrs.col2, attrs.col3, attrs.params, attrs.shape, attrs.pose]) { at.clearUpdateRanges(); at.addUpdateRange(0, count * at.itemSize); at.needsUpdate = true; }
 }
 /** 描画直前に1回だけ GPU へ送る（1フレームに複数の姿勢が届いても取りこぼさない） */
 function flushInstances() {
@@ -332,8 +394,7 @@ function startCountdown() {
 
 function updateHud(left) {
   $('hud-count').textContent = poured;
-  const pct = Math.round((inside / M.capacity) * 100);
-  $('hud-pct').textContent = pct + '%'; $('hud-bar').style.width = Math.min(100, pct) + '%'; $('hud-bar').classList.toggle('over', pct >= 100);
+  if ($('hud-live')) $('hud-live').textContent = snapN;
   $('hud-kinds').textContent = `${dexCount}/1000種`; $('hud-run-kinds').textContent = `今回 ${runKinds.size}種`;
   $('hud-time').textContent = left.toFixed(1); $('hud-time').classList.toggle('hurry', left <= 10);
   $('hud-best').textContent = Math.max(prevBest, bestBroken ? poured : 0) + '匹';
@@ -348,7 +409,7 @@ async function finishRun() {
   const isNew = score > prevBest;
   setBest(curMode, score);
   fx.whistle(); popBanner('しゅうりょう！', 'end', 1400);
-  $('r-score').textContent = score; $('r-pct').textContent = Math.round((inside / M.capacity) * 100) + '%';
+  $('r-score').textContent = score; if ($('r-live')) $('r-live').textContent = snapN + '匹';
   $('r-kinds').textContent = `${kinds}種（図鑑 ${dexCount}/1000）`; $('r-fps').textContent = avgFps + ' FPS'; $('r-device').textContent = deviceName;
   $('r-mode').textContent = M.label; $('r-best').textContent = Math.max(score, prevBest) + '匹';
   $('r-new').classList.toggle('show', isNew && score > 0);
@@ -380,7 +441,8 @@ function loop(now) {
   if (bucket) { bucket.position.x = bucketX; bucket.rotation.z = bucketRot; bucket.position.y = M.H + BUCKET_UP + Math.sin(now / 400) * 0.04; postW({ t: 'bucket', x: bucketX, y: bucket.position.y, rot: bucketRot, vel: bucketVel }); }
   let left = RUN_SEC;
   if (state === 'run') { left = Math.max(0, RUN_SEC - (performance.now() - runStart) / 1000); fpsSum += Math.min(1 / dt, 1000); fpsSamples++; } // timer = real wall clock
-  catMat.uniforms.uTime.value = now / 1000; catMat.uniforms.uAnimFrom.value = 0;
+  catMat.uniforms.uTime.value = now / 1000; catMat.uniforms.uAnimFrom.value = posePreviewIdx >= 0 ? 1e6 : 0;
+  if (posePreviewIdx >= 0) { framePoseCamera(); applyPosePreview(); }
   updateWater(dt, now / 1000);
   if (state === 'run') {
     if (prevBest > 0 && !bestBroken && poured > prevBest) { bestBroken = true; fx.fanfare(); fx.fireworks(4); fx.confetti(120, innerWidth / 2, innerHeight * 0.3, 1.2); popBanner('🎉 ベスト更新！ 🎉', 'best', 2600); }
@@ -448,4 +510,4 @@ rank.fetchMe().then((r) => { if (r && r.bests) { for (const m in r.bests) setBes
 /* ---------- boot: title shows a slow demo pour ---------- */
 buildWorld(curMode, true); refreshTitle(); show('screen-title');
 requestAnimationFrame(loop);
-window.__nb = { get state() { return state; }, get inside() { return inside; }, get poured() { return poured; }, get cats() { return snapN; }, get hi() { return catsHi ? catsHi.count : 0; }, get lo() { return catsLo ? catsLo.count : 0; }, get rate() { return catsPerSec; }, get sps() { return stepsPerSec; }, get ticks() { return totalSteps; }, get phys() { return physVersion; }, get waterY() { return waterY; }, get swim() { return snapSwim; }, perf, get bucketRot() { return bucketRot; }, get device() { return deviceName; }, get token() { return token; }, kindInfo , get camera() { return camera; }, get sample() { return lastSample; }, hideWater() { if (aq) aq.hideWater(); }, get dims() { return { hx: M.hx, hz: M.hz, H: M.H, bx: M.bx }; } };
+window.__nb = { get state() { return state; }, get inside() { return inside; }, get poured() { return poured; }, get cats() { return snapN; }, get hi() { return catsHi ? catsHi.count : 0; }, get lo() { return catsLo ? catsLo.count : 0; }, get rate() { return catsPerSec; }, get sps() { return stepsPerSec; }, get ticks() { return totalSteps; }, get phys() { return physVersion; }, get waterY() { return waterY; }, get swim() { return snapSwim; }, perf, get bucketRot() { return bucketRot; }, get device() { return deviceName; }, get token() { return token; }, kindInfo , get camera() { return camera; }, get sample() { return lastSample; }, hideWater() { if (aq) aq.hideWater(); }, get dims() { return { hx: M.hx, hz: M.hz, H: M.H, bx: M.bx }; }, poseOf: catPose, poses: POSES, posePreview };
