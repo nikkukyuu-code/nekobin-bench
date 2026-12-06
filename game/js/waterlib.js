@@ -3,9 +3,9 @@ import * as THREE from './vendor/three.module.min.js';
 
 /** 水の色（sRGB の16進で書き、THREE.Color が作業用の線形に直す）。浅いほど明るい緑がかった青、深いほど青。 */
 export const WATER = {
-  shallow: new THREE.Color(0x5fd2e4),
-  deep: new THREE.Color(0x1d6a9c),
-  k: 0.42, // 深さ k で色がdeepに近づく速さ
+  shallow: new THREE.Color(0x86ecea),
+  deep: new THREE.Color(0x2f9bc8),
+  k: 0.30, // 深さ k で色がdeepに近づく速さ
   /** 水面から depth だけ下の「遠くの水の色」（ドームと霧の色をそろえる） */
   at(depth, out = new THREE.Color()) { return out.copy(this.deep).lerp(this.shallow, Math.exp(-depth * this.k)); },
 };
@@ -48,7 +48,7 @@ vec3 sky3(vec3 d, float t, float q){
 export const WATERFOG_GLSL = /* glsl */`
 uniform vec3 uShallow; uniform vec3 uDeep; uniform float uWK;
 vec3 waterFog(float depth){ return mix(uDeep, uShallow, exp(-depth * uWK)); }
-vec3 absorbK(float depth){ return exp(-vec3(0.30, 0.075, 0.042) * depth); }
+vec3 absorbK(float depth){ return exp(-vec3(0.20, 0.060, 0.035) * depth); }
 `;
 
 /** コースティクス（水底や猫にゆれる光）。2〜3回の反復。 */
@@ -56,7 +56,7 @@ export const CAUSTIC_GLSL = /* glsl */`
 float caustic1(vec2 uv, float time, int it){
   vec2 p = mod(uv * 6.28318, 6.28318) - 250.0; vec2 i = p; float c = 1.0; float inten = 0.005;
   for (int n = 0; n < 4; n++) { if (n >= it) break; float t = time * (1.0 - (3.5 / float(n + 1))); i = p + vec2(cos(t - i.x) + sin(t + i.y), sin(t - i.y) + cos(t + i.x)); c += 1.0 / length(vec2(p.x / (sin(i.x + t) / inten), p.y / (cos(i.y + t) / inten))); }
-  c /= float(it); c = 1.17 - pow(c, 1.4); return pow(abs(c), 8.0);
+  c /= float(it); c = 1.17 - pow(c, 1.4); return pow(abs(c), 6.0);
 }
 // q>=3 は赤・緑・青をすこしずらして虹のふちどり
 vec3 causticRGB(vec2 uv, float time, float q){

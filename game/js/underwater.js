@@ -1,8 +1,9 @@
 // ねこ瓶ベンチ — 景色（描画専用）。上は空と猫出し、その下に水面、さらに下は水中。水槽のガラスや枠は描かない。魚は出さない。
 // 画質ティア（低・中・高・最高）で、雲・波・光の筋・コースティクス・泡・プランクトン・海藻・影の量が変わる。
 import * as THREE from './vendor/three.module.min.js';
-import { FLOOR_Y, seabedDecor, seabedSize, oceanSurface } from './physics-core.js?v=20261207013828';
-import { WATER, NOISE_GLSL, SKY_GLSL, WATERFOG_GLSL, CAUSTIC_GLSL, tileNoise, fbmTile, heightToNormalRG } from './waterlib.js?v=20261207013828';
+import { FLOOR_Y, seabedDecor, seabedSize, oceanSurface } from './physics-core.js?v=20261207020123';
+import { buildReef } from './reef.js?v=20261207020123';
+import { WATER, NOISE_GLSL, SKY_GLSL, WATERFOG_GLSL, CAUSTIC_GLSL, tileNoise, fbmTile, heightToNormalRG } from './waterlib.js?v=20261207020123';
 
 const mulberry = (a) => () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -34,28 +35,13 @@ function sandTextures(S, aniso) {
     const peb = Math.max(0, pb[i] - 0.74) * 6;                                           // ところどころの小石
     H[i] = rip * 0.5 + f1[i] * 0.28 + (gr[i] - 0.5) * 0.12 + (gr2[i] - 0.5) * 0.08 + peb * 0.4;
     const t = f1[i], g = (gr[i] - 0.5) * 0.12 + (gr2[i] - 0.5) * 0.08;
-    let r = 0.86 - 0.10 * t, gg = 0.77 - 0.11 * t, b = 0.58 - 0.12 * t;
+    let r = 0.96 - 0.08 * t, gg = 0.84 - 0.09 * t, b = 0.70 - 0.10 * t;
     const trough = 1 - rip; r *= 1 - 0.13 * trough; gg *= 1 - 0.13 * trough; b *= 1 - 0.10 * trough;
     r += g; gg += g; b += g * 0.8;
-    if (peb > 0.05) { const k = clamp(peb, 0, 1); r = r * (1 - k) + 0.52 * k; gg = gg * (1 - k) + 0.47 * k; b = b * (1 - k) + 0.40 * k; }
+    if (peb > 0.05) { const k = clamp(peb, 0, 1); const pc = peb > 0.5 ? [0.98, 0.78, 0.86] : [0.80, 0.92, 0.95]; r = r * (1 - k * 0.7) + pc[0] * k * 0.7; gg = gg * (1 - k * 0.7) + pc[1] * k * 0.7; b = b * (1 - k * 0.7) + pc[2] * k * 0.7; }
     alb[i * 4] = clamp(r, 0, 1) * 255; alb[i * 4 + 1] = clamp(gg, 0, 1) * 255; alb[i * 4 + 2] = clamp(b, 0, 1) * 255; alb[i * 4 + 3] = 255;
   }
   return { map: dataTex(alb, S, true, aniso), normal: dataTex(heightToNormalRG(H, S, S * 0.045), S, false, aniso) };
-}
-function rockTextures(S, aniso) {
-  const f1 = fbmTile(S, 3, 5, 71), f2 = fbmTile(S, 6, 4, 83), sp = tileNoise(S, S / 2, 17), mo = fbmTile(S, 5, 3, 29);
-  const alb = new Uint8Array(S * S * 4), H = new Float32Array(S * S);
-  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
-    const i = y * S + x, v = y / S;
-    const strata = 0.5 + 0.5 * Math.sin((v * 7 + f1[i] * 2.4) * Math.PI * 2);
-    const crack = 1 - Math.min(1, Math.abs(f2[i] - 0.5) * 9);                           // 細いひび
-    H[i] = f1[i] * 0.6 + strata * 0.12 + f2[i] * 0.3 - crack * 0.25 + (sp[i] - 0.5) * 0.08;
-    let k = 0.64 + 0.22 * (f1[i] - 0.5) + 0.10 * (strata - 0.5) + (sp[i] - 0.5) * 0.10 - crack * 0.16;
-    let r = k * 1.03, g = k * 0.98, b = k * 0.92;
-    const m = clamp((mo[i] - 0.5) * 4, 0, 1) * 0.35; r = r * (1 - m) + 0.30 * m; g = g * (1 - m) + 0.40 * m; b = b * (1 - m) + 0.26 * m;
-    alb[i * 4] = clamp(r, 0, 1) * 255; alb[i * 4 + 1] = clamp(g, 0, 1) * 255; alb[i * 4 + 2] = clamp(b, 0, 1) * 255; alb[i * 4 + 3] = 255;
-  }
-  return { map: dataTex(alb, S, true, aniso), normal: dataTex(heightToNormalRG(H, S, S * 0.07), S, false, aniso) };
 }
 function waterNormalTex(S, aniso) {
   const a = fbmTile(S, 4, 5, 301), b = fbmTile(S, 8, 3, 337);
@@ -65,50 +51,6 @@ function waterNormalTex(S, aniso) {
 }
 
 /* ---------- ジオメトリ（岩・サンゴ）：ゆがめた球にスムーズな法線 ---------- */
-function noise3(x, y, z) {
-  const h = (a, b, c) => { let n = (a * 374761393 + b * 668265263 + c * 2147483647) | 0; n = (n ^ (n >>> 13)) * 1274126177 | 0; return ((n ^ (n >>> 16)) >>> 0) / 4294967296; };
-  const xi = Math.floor(x), yi = Math.floor(y), zi = Math.floor(z), xf = x - xi, yf = y - yi, zf = z - zi;
-  const u = xf * xf * (3 - 2 * xf), v = yf * yf * (3 - 2 * yf), w = zf * zf * (3 - 2 * zf);
-  const l = (a, b, t) => a + (b - a) * t;
-  return l(l(l(h(xi, yi, zi), h(xi + 1, yi, zi), u), l(h(xi, yi + 1, zi), h(xi + 1, yi + 1, zi), u), v), l(l(h(xi, yi, zi + 1), h(xi + 1, yi, zi + 1), u), l(h(xi, yi + 1, zi + 1), h(xi + 1, yi + 1, zi + 1), u), v), w);
-}
-function rockGeometry(detail, seed, ridged = 0) {
-  const g = new THREE.IcosahedronGeometry(1, detail);
-  const pos = g.attributes.position, nor = g.attributes.normal;
-  const f = (x, y, z) => {
-    const s = seed * 7.13;
-    let n = noise3(x * 1.6 + s, y * 1.6 + s, z * 1.6 + s) * 0.6 + noise3(x * 3.7 + s, y * 3.7, z * 3.7 + s) * 0.28 + noise3(x * 8 + s, y * 8, z * 8) * 0.12;
-    if (ridged) n = n * (1 - ridged) + (1 - Math.abs(n * 2 - 1)) * ridged;
-    return 0.86 + 0.26 * n;
-  };
-  const v = new THREE.Vector3(), t1 = new THREE.Vector3(), t2 = new THREE.Vector3(), a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
-  const S = (d) => { const r = f(d.x, d.y, d.z); return a.copy(d).multiplyScalar(r); };
-  for (let i = 0; i < pos.count; i++) {
-    v.set(pos.getX(i), pos.getY(i), pos.getZ(i)).normalize();
-    t1.set(v.y, -v.x, 0); if (t1.lengthSq() < 1e-4) t1.set(0, v.z, -v.y); t1.normalize(); t2.crossVectors(v, t1);
-    const e = 0.02;
-    const p0 = S(v).clone();
-    const pa = S(c.copy(v).addScaledVector(t1, e).normalize()).clone();
-    const pb = S(b.copy(v).addScaledVector(t2, e).normalize()).clone();
-    const n = new THREE.Vector3().crossVectors(pa.sub(p0), pb.sub(p0)).normalize();
-    if (n.dot(v) < 0) n.negate();
-    pos.setXYZ(i, p0.x, p0.y, p0.z); nor.setXYZ(i, n.x, n.y, n.z);
-  }
-  return g;
-}
-function mergeGeos(list) {
-  const P = [], N = [], UV = [], C = [];
-  for (const { geo, color } of list) {
-    const g = geo.index ? geo.toNonIndexed() : geo;
-    P.push(...g.attributes.position.array); N.push(...g.attributes.normal.array); UV.push(...g.attributes.uv.array);
-    const n = g.attributes.position.count; for (let i = 0; i < n; i++) C.push(color(g.attributes.position.getX(i), g.attributes.position.getY(i), g.attributes.position.getZ(i)));
-  }
-  const out = new THREE.BufferGeometry();
-  out.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); out.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3));
-  out.setAttribute('uv', new THREE.Float32BufferAttribute(UV, 2)); out.setAttribute('color', new THREE.Float32BufferAttribute(C.flat(), 3));
-  return out;
-}
-
 /** 環境マップ（空・水の簡易グラデーションを PMREM 化）。猫出しや岩の反射に使う。 */
 function bakeEnv(renderer, water) {
   const sc = new THREE.Scene();
@@ -229,60 +171,22 @@ export function buildUnderwater(root, d, ctx = {}) {
   for (const t of [sTex.map, sTex.normal]) t.repeat.set(sandRep[0], sandRep[1]);
   const sandMat = patchUnderwater(new THREE.MeshStandardMaterial({ map: sTex.map, normalMap: sTex.normal, normalScale: new THREE.Vector2(0.9, 0.9), color: 0xffffff, roughness: 0.96, metalness: 0, envMap: aq.envWater, envMapIntensity: 0.35 }), {
     caustic: 1.5, abs: 0.2,
-    macro: 'float mc = fbm(vWP.xz * 0.11, 4); diffuseColor.rgb *= 0.80 + 0.40 * mc; diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.90, 1.0, 1.04), smoothstep(0.45, 0.7, fbm(vWP.xz * 0.05 + 9.0, 3)));',
+    macro: 'float mc = fbm(vWP.xz * 0.11, 4); diffuseColor.rgb *= 0.90 + 0.22 * mc; float pk = fbm(vWP.xz * 0.07 + 9.0, 3); diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.03, 0.90, 0.98), smoothstep(0.42, 0.68, pk) * 0.8); diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.88, 1.03, 1.02), smoothstep(0.50, 0.75, fbm(vWP.xz * 0.06 - 4.0, 3)) * 0.8);',
   });
   const sand = new THREE.Mesh(new THREE.PlaneGeometry(tw, sandD, 8, 6), sandMat);
   sand.rotation.x = -Math.PI / 2; sand.position.set(0, FLOOR_Y, sandZ); sand.receiveShadow = true; group.add(sand);
   if (hx) { // 泳ぐ範囲の左右のふちが、ほんの少しだけ分かるすじ（壁は出さない）
-    const edgeMat = new THREE.MeshBasicMaterial({ color: 0x6a5a3a, transparent: true, opacity: 0.10, depthWrite: false, fog: false });
+    const edgeMat = new THREE.MeshBasicMaterial({ color: 0xd8a0b8, transparent: true, opacity: 0.10, depthWrite: false, fog: false });
     for (const sx of [-1, 1]) {
       const strip = new THREE.Mesh(new THREE.PlaneGeometry(0.55, td * 0.92), edgeMat);
       strip.rotation.x = -Math.PI / 2; strip.position.set(sx * hx, FLOOR_Y + 0.014, zMid); strip.renderOrder = 1; group.add(strip);
     }
   }
 
-  /* ===== 岩・サンゴ ===== */
-  const rTex = rockTextures(256, aniso);
-  const rockMats = new Map();
-  const rockMat = (hex) => { if (!rockMats.has(hex)) { rTex.map.repeat.set(1.6, 1.2); rTex.normal.repeat.set(1.6, 1.2); rockMats.set(hex, patchUnderwater(new THREE.MeshStandardMaterial({ map: rTex.map, normalMap: rTex.normal, normalScale: new THREE.Vector2(0.8, 0.8), color: hex, roughness: 0.88, metalness: 0, envMap: aq.envWater, envMapIntensity: 0.5 }), { caustic: 1.6, abs: 0.3, macro: 'diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.07, 0.20, 0.09), smoothstep(0.6, 0.95, vWN.y) * 0.30 * smoothstep(0.5, 0.75, fbm(vWP.xz * 2.2, 3)));' })); } return rockMats.get(hex); };
-  const rockGeos = [rockGeometry(4, 1), rockGeometry(4, 2), rockGeometry(4, 3, 0.25), rockGeometry(4, 4, 0.3)];
-  const addRock = (x, y, z, r, hex, gi) => {
-    const m = new THREE.Mesh(rockGeos[gi % rockGeos.length], rockMat(hex));
-    m.position.set(x, y, z); m.rotation.set(rnd() * 0.6, rnd() * 6, rnd() * 0.6); m.scale.set(r, r * (0.7 + rnd() * 0.45), r * (0.85 + rnd() * 0.3));
-    m.castShadow = true; m.receiveShadow = true; group.add(m); return m;
-  };
-  const coralMat = patchUnderwater(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0, envMap: aq.envWater, envMapIntensity: 0.7, normalMap: rTex.normal, normalScale: new THREE.Vector2(0.8, 0.8) }), { caustic: 1.6, abs: 0.3 });
-  const coralPal = [0xe8607a, 0xf59a5a, 0xe2c466, 0xd067a8, 0xa56bd6];
-  const rocksHex = [0xf0ebe4, 0xd6d1ca, 0xf4ead8, 0xc4bfb8];
-  const makeCoral = (x, y, z, r) => {
-    const col = new THREE.Color(coralPal[Math.floor(rnd() * coralPal.length)]), tip = col.clone().lerp(new THREE.Color(0xffffff), 0.45), base = col.clone().multiplyScalar(0.6);
-    const parts = [];
-    const lerpCol = (k) => { const c = base.clone().lerp(tip, k); return [c.r, c.g, c.b]; };
-    const body = rockGeometry(3, 10 + Math.floor(rnd() * 5), 0.15); body.scale(r * 0.85, r * 0.6, r * 0.85);
-    parts.push({ geo: body, color: (px, py) => lerpCol(clamp(py / (r * 0.6) * 0.5 + 0.5, 0, 1) * 0.6) });
-    const branches = 6 + Math.floor(rnd() * 5);
-    for (let k = 0; k < branches; k++) {
-      const len = r * (0.9 + rnd() * 1.1), a = rnd() * Math.PI * 2, lean = 0.15 + rnd() * 0.65;
-      const cyl = new THREE.CylinderGeometry(r * 0.045, r * 0.11, len, 7, 4); cyl.translate(0, len / 2, 0);
-      const tipS = new THREE.SphereGeometry(r * 0.075, 8, 6); tipS.translate(0, len, 0);
-      const fork = new THREE.CylinderGeometry(r * 0.03, r * 0.06, len * 0.5, 6, 2); fork.translate(0, len * 0.25, 0); fork.rotateZ(0.7 * (rnd() < 0.5 ? 1 : -1)); fork.translate(0, len * 0.55, 0);
-      const forkTip = new THREE.SphereGeometry(r * 0.055, 7, 5); forkTip.translate(0, len * 0.5, 0); forkTip.rotateZ(0.7); forkTip.translate(0, len * 0.55, 0);
-      const mtx = new THREE.Matrix4().makeRotationZ(lean).premultiply(new THREE.Matrix4().makeRotationY(a)).setPosition(Math.cos(a) * r * 0.35, r * 0.15, Math.sin(a) * r * 0.35);
-      for (const g of [cyl, tipS, fork]) { g.applyMatrix4(mtx); parts.push({ geo: g, color: (px, py) => lerpCol(clamp((py - r * 0.1) / (len * 1.1), 0, 1)) }); }
-      forkTip.applyMatrix4(mtx); parts.push({ geo: forkTip, color: () => lerpCol(1) });
-    }
-    const m = new THREE.Mesh(mergeGeos(parts), coralMat);
-    m.position.set(x, y - r * 0.2, z); m.rotation.y = rnd() * 6; m.castShadow = true; m.receiveShadow = true; group.add(m);
-  };
-  for (const d0 of seabedDecor(hx, hz, zNear, zFar)) {
-    if (d0.type === 'rock') addRock(d0.x, d0.y, d0.z, d0.r, rocksHex[Math.floor(rnd() * rocksHex.length)], Math.floor(rnd() * 4));
-    else { addRock(d0.x, d0.y - d0.r * 0.15, d0.z, d0.r * 0.7, rocksHex[1], 2); makeCoral(d0.x, d0.y, d0.z, d0.r); }
-  }
-  for (let i = 0; i < 8; i++) { // 泳ぐ範囲の外側と奥の岩（見た目だけ）
-    const side = i < 4 ? -1 : 1;
-    const z = zNear + (zFar - zNear) * (0.15 + (i % 4) * 0.2) + (rnd() - 0.5) * 3;
-    addRock(side * (hx + 1.3 + rnd() * 1.6), FLOOR_Y + 0.25 + rnd() * 0.2, z, 0.35 + rnd() * 0.5, rocksHex[i % 4], i);
-  }
+  /* ===== かわいいサンゴ礁（reef.js：まとめた4つのメッシュ。画質で見せる数をかえる） ===== */
+  const reef = buildReef({ U, hx, zNear, zFar, floorY: FLOOR_Y, decor: seabedDecor(hx, hz, zNear, zFar), rnd, sandHalfW: tw / 2 });
+  reef.meshes.forEach((m) => group.add(m));
+  aq.parts.reef = reef;
 
   /* ===== 海藻（群れで生え、しなやかにゆれる） ===== */
   const WEED_MAX = 140;
@@ -301,11 +205,12 @@ export function buildUnderwater(root, d, ctx = {}) {
       ${NOISE_GLSL}${WATERFOG_GLSL}${CAUSTIC_GLSL}
       void main(){
         float rib = 1.0 - smoothstep(0.0, 0.5, abs(vUv.x - 0.5) * 2.0);
-        vec3 c = vC * (0.30 + 0.85 * vH) * (0.85 + 0.35 * rib);
-        c += vec3(0.30, 0.52, 0.10) * pow(vH, 3.0) * 0.45;
+        vec3 c = mix(vC * vec3(0.66, 0.74, 0.95), vC * 1.12, smoothstep(0.0, 0.7, vH)) * (0.88 + 0.18 * rib);
+        c = mix(c, vec3(1.0, 0.97, 0.92), pow(vH, 4.0) * 0.35);
+        c += vec3(1.0, 0.95, 0.9) * smoothstep(0.78, 1.0, abs(vUv.x - 0.5) * 2.0) * 0.12;
         float dep = max(uOcean - vWP.y, 0.0);
-        if (uQ > 0.5) { vec3 cs = causticRGB(vWP.xz * 0.40, uTime * 0.55, uQ); c += vC * cs * 1.2 * absorbK(dep * 0.5); }
-        c *= absorbK(dep * 0.5);
+        if (uQ > 0.5) { vec3 cs = causticRGB(vWP.xz * 0.40, uTime * 0.55, uQ); c += vC * cs * 0.7 * absorbK(dep * 0.2); }
+        c *= absorbK(dep * 0.2);
         c = mix(c, fogColor, smoothstep(fogNear, fogFar, vFD));
         gl_FragColor = vec4(c, 1.0);
         #include <tonemapping_fragment>
@@ -315,10 +220,10 @@ export function buildUnderwater(root, d, ctx = {}) {
   const weed = new THREE.InstancedMesh(weedGeo, weedMat, WEED_MAX);
   const wCol = new THREE.InstancedBufferAttribute(new Float32Array(WEED_MAX * 3), 3), wPh = new THREE.InstancedBufferAttribute(new Float32Array(WEED_MAX), 1);
   const dummy = new THREE.Object3D();
-  const greens = [new THREE.Color(0x2f8a4a), new THREE.Color(0x1f6a48), new THREE.Color(0x3aaa62), new THREE.Color(0x4a9a3a), new THREE.Color(0x1a5a40)];
+  const greens = [0x5fe0b0, 0x8fe872, 0x4fd6d0, 0xff9ec4, 0xc2a6ff, 0xffc08a, 0x7fe0a0].map((h) => new THREE.Color(h));
   { // 房ごとに数本。順番は混ぜておき、先頭から数を減らしても偏らないようにする
     const clumps = []; const nC = Math.ceil(WEED_MAX / 4);
-    for (let c = 0; c < nC; c++) clumps.push({ x: (rnd() * 2 - 1) * (hx - 0.4), z: zNear + (zFar - zNear) * (0.06 + rnd() * 0.92), cc: greens[c % greens.length] });
+    for (let c = 0; c < nC; c++) { const wide = rnd() < 0.6; clumps.push({ x: wide ? (rnd() < 0.5 ? -1 : 1) * (hx * 0.5 + rnd() * 7) : (rnd() * 2 - 1) * (hx - 0.4), z: zNear + 10 + (zFar - zNear - 10) * (0.04 + rnd() * 0.95), cc: greens[c % greens.length] }); }
     for (let i = 0; i < WEED_MAX; i++) {
       const cl = clumps[(i * 7) % nC]; // 先頭から並ぶほどちがう房に
       const h = 0.6 + rnd() * 1.7;
@@ -340,11 +245,11 @@ export function buildUnderwater(root, d, ctx = {}) {
       ${NOISE_GLSL}
       void main(){
         float e = smoothstep(0.0, 0.40, vUv.x) * smoothstep(1.0, 0.60, vUv.x);
-        float f = pow(vUv.y, 1.25);
+        float f = pow(vUv.y, 1.25) * smoothstep(1.0, 0.86, vUv.y);
         float st = vnoise(vec2(vUv.x * 6.0 + uSeed * 3.0, uTime * 0.14 + uSeed)) * 0.6 + vnoise(vec2(vUv.x * 16.0 - uTime * 0.06, uSeed * 2.0 + vUv.y * 0.6)) * 0.4;
         float s = 0.70 + 0.30 * sin(uTime * 0.55 + uSeed + vUv.y * 3.0);
         float a = e * f * s * (0.30 + 1.1 * st * st) * uA * uRays;
-        gl_FragColor = vec4(vec3(0.62, 0.92, 1.0) * a, 1.0);
+        gl_FragColor = vec4(vec3(0.80, 0.97, 1.0) * a, 1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`,
@@ -367,14 +272,14 @@ export function buildUnderwater(root, d, ctx = {}) {
   const bubMat = new THREE.ShaderMaterial({
     transparent: true, depthWrite: false,
     uniforms: { uTime: U.uTime, uOcean: U.uOcean, uSpan: { value: Math.max(0.8, oceanY - FLOOR_Y - 0.25) }, uFloor: { value: FLOOR_Y }, uShallow: U.uShallow, uDeep: U.uDeep, uWK: U.uWK, uQ: U.uQ, fogColor: U.fogColor, fogNear: U.fogNear, fogFar: U.fogFar },
-    vertexShader: `uniform float uTime, uSpan, uFloor; attribute vec4 aB; attribute vec2 aS; varying vec3 vN; varying vec3 vWP; varying float vFD; varying float vK;
-      void main(){ float k = fract(aB.z + uTime * aB.w * 0.05); vK = k;
+    vertexShader: `uniform float uTime, uSpan, uFloor; attribute vec4 aB; attribute vec2 aS; varying vec3 vN; varying vec3 vWP; varying float vFD; varying float vK; varying float vSd;
+      void main(){ vSd = aS.y; float k = fract(aB.z + uTime * aB.w * 0.05); vK = k;
         float y = uFloor + 0.15 + k * uSpan;
         vec3 c = vec3(aB.x + sin(uTime * 0.8 + aS.y) * 0.25, y, aB.y + cos(uTime * 0.6 + aS.y) * 0.2);
         float sz = aS.x * (0.7 + 0.5 * k) * (1.0 + 0.07 * sin(uTime * 8.0 + aS.y * 9.0));
         vec3 p = position; p.y *= 1.0 + 0.08 * sin(uTime * 6.0 + aS.y * 5.0); vN = normalize(position);
         vec3 wp = c + p * sz; vWP = wp; vec4 mv = viewMatrix * vec4(wp, 1.0); vFD = -mv.z; gl_Position = projectionMatrix * mv; }`,
-    fragmentShader: `uniform float uTime, uOcean, uQ; uniform vec3 fogColor; uniform float fogNear, fogFar; varying vec3 vN; varying vec3 vWP; varying float vFD; varying float vK;
+    fragmentShader: `uniform float uTime, uOcean, uQ; uniform vec3 fogColor; uniform float fogNear, fogFar; varying vec3 vN; varying vec3 vWP; varying float vFD; varying float vK; varying float vSd;
       ${WATERFOG_GLSL}
       void main(){
         vec3 V = normalize(cameraPosition - vWP); vec3 N = normalize(vN);
@@ -383,8 +288,9 @@ export function buildUnderwater(root, d, ctx = {}) {
         vec3 R = reflect(-V, N);
         float hl = pow(max(dot(R, normalize(vec3(0.5, 0.8, -0.2))), 0.0), 40.0) * 2.6;
         float hl2 = pow(max(dot(R, normalize(vec3(-0.4, -0.7, 0.3))), 0.0), 24.0) * 0.5;
-        vec3 tint = mix(vec3(0.75, 0.95, 1.0), waterFog(max(uOcean - vWP.y, 0.0)) * 1.4, 0.35);
-        vec3 c = tint * (0.18 + rim * 0.9) + vec3(1.0) * (hl + hl2);
+        vec3 tint = mix(vec3(0.85, 0.97, 1.0), waterFog(max(uOcean - vWP.y, 0.0)) * 1.2, 0.25);
+        vec3 irid = 0.55 + 0.45 * cos(6.28318 * (rim * 0.9 + vSd * 0.13 + vec3(0.0, 0.33, 0.67)));
+        vec3 c = tint * (0.18 + rim * 0.6) + irid * rim * 0.85 + vec3(1.0) * (hl + hl2);
         float a = clamp(0.07 + rim * 0.78 + (hl + hl2) * 0.5, 0.0, 0.95) * smoothstep(0.0, 0.04, vK) * smoothstep(1.0, 0.96, vK);
         c = mix(c, fogColor, smoothstep(fogNear, fogFar, vFD) * 0.8);
         gl_FragColor = vec4(c, a);
@@ -424,6 +330,40 @@ export function buildUnderwater(root, d, ctx = {}) {
       }`,
   }));
   plank.frustumCulled = false; plank.renderOrder = 4; group.add(plank);
+
+  /* ===== きらきら・ハートのつぶ（ふわっと上がる。やわらかい星形と、ときどきハート） ===== */
+  const NK = 96;
+  const kGeo = new THREE.BufferGeometry();
+  const kPos = new Float32Array(NK * 3), kA = new Float32Array(NK * 4);
+  for (let i = 0; i < NK; i++) { kPos[i * 3] = (rnd() * 2 - 1) * (hx + 4); kPos[i * 3 + 1] = FLOOR_Y + rnd() * (oceanY - FLOOR_Y - 0.5); kPos[i * 3 + 2] = zNear + 2 + (zFar - zNear - 4) * rnd(); kA[i * 4] = 0.10 + rnd() * 0.12; kA[i * 4 + 1] = rnd() * 40; kA[i * 4 + 2] = i % 6 === 0 ? 1 : 0; kA[i * 4 + 3] = rnd(); }
+  kGeo.setAttribute('position', new THREE.BufferAttribute(kPos, 3)); kGeo.setAttribute('aK', new THREE.BufferAttribute(kA, 4));
+  const sparks = new THREE.Points(kGeo, new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    uniforms: { uTime: U.uTime, uPx: U.uPx, uSpan: { value: oceanY - FLOOR_Y - 0.5 }, uFloor: { value: FLOOR_Y + 0.2 }, fogColor: U.fogColor, fogNear: U.fogNear, fogFar: U.fogFar },
+    vertexShader: `uniform float uTime, uPx, uSpan, uFloor; attribute vec4 aK; varying float vA; varying float vH; varying vec3 vCol; varying float vFD; varying float vR;
+      void main(){ vec3 p = position; float ph = aK.y;
+        p.x += sin(uTime * 0.35 + ph) * 0.5 + sin(uTime * 0.13 + ph * 2.0) * 0.3; p.z += cos(uTime * 0.28 + ph * 1.7) * 0.4;
+        float k = fract((position.y - uFloor) / uSpan + uTime * (0.012 + 0.012 * aK.w) + fract(ph * 0.13));
+        p.y = uFloor + k * uSpan;
+        float tw = 0.5 + 0.5 * sin(uTime * (1.6 + aK.w * 2.0) + ph * 5.0);
+        vA = smoothstep(0.0, 0.12, k) * smoothstep(1.0, 0.85, k) * (0.45 + 0.55 * tw); vH = aK.z; vR = ph;
+        float h = fract(ph * 0.071 + aK.w);
+        vCol = h < 0.25 ? vec3(1.0, 0.72, 0.86) : h < 0.5 ? vec3(1.0, 0.95, 0.65) : h < 0.75 ? vec3(0.75, 0.9, 1.0) : vec3(0.85, 0.78, 1.0);
+        if (aK.z > 0.5) vCol = vec3(1.0, 0.62, 0.78);
+        vec4 mv = viewMatrix * vec4(p, 1.0); vFD = -mv.z; gl_Position = projectionMatrix * mv;
+        gl_PointSize = clamp(aK.x * uPx / max(0.5, -mv.z) * (aK.z > 0.5 ? 1.5 : 1.0), 2.0, 40.0); }`,
+    fragmentShader: `uniform float uTime; uniform vec3 fogColor; uniform float fogNear, fogFar; varying float vA; varying float vH; varying vec3 vCol; varying float vFD; varying float vR;
+      void main(){ vec2 q = (gl_PointCoord - 0.5) * 2.0; float a;
+        if (vH > 0.5) { q.y = -q.y * 1.0 + 0.15; q *= 1.25; float x = q.x, y = q.y; float f = pow(x * x + y * y - 0.55, 3.0) - x * x * y * y * y * 1.4; a = smoothstep(0.02, -0.02, f) * 0.85 + smoothstep(0.5, 0.0, length(q)) * 0.15; }
+        else { float r = length(q); float ang = abs(q.x * q.y); float star = smoothstep(0.10, 0.0, ang + (r - 0.15) * 0.14) * smoothstep(1.0, 0.1, r); float core = smoothstep(0.35, 0.0, r); a = star * 1.1 + core * 0.9; }
+        a *= vA; if (a < 0.01) discard;
+        a *= 1.0 - smoothstep(fogNear, fogFar, vFD) * 0.6;
+        gl_FragColor = vec4(mix(vCol, vec3(1.0), 0.35) * a * 1.15, 1.0);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+  }));
+  sparks.frustumCulled = false; sparks.renderOrder = 4; group.add(sparks);
 
   /* ===== しぶき・泡・あわ（CPU の小さなパーティクル。ポイントスプライトで 1 回の描画） ===== */
   const NS = 700;
@@ -552,8 +492,9 @@ export function buildUnderwater(root, d, ctx = {}) {
   /* ===== ティア・更新 ===== */
   aq.setTier = (cfg) => {
     tierCfg = cfg; aq.tier = cfg.id; U.uQ.value = cfg.q;
-    rays.forEach((r, i) => { r.visible = i < cfg.rays; if (r.material.uniforms) r.material.uniforms.uA.value = 0.16 * Math.pow(12 / Math.max(3, cfg.rays), 0.15); });
+    rays.forEach((r, i) => { r.visible = i < cfg.rays; if (r.material.uniforms) r.material.uniforms.uA.value = 0.16 * Math.pow(12 / Math.max(3, cfg.rays), 0.15) * (cfg.q > 0 ? 1 : 0.7); });
     bubbles.count = cfg.bubbles; plank.geometry.setDrawRange(0, cfg.plank); weed.count = cfg.weed;
+    reef.meshes.forEach((m, i) => { m.visible = i < (cfg.reef ?? 4); }); sparks.geometry.setDrawRange(0, cfg.sparks ?? 0); sparks.visible = (cfg.sparks ?? 0) > 0;
     U.uRays.value = cfg.q > 0 ? 1 : 0.7;
   };
   aq.resize = (pxH, fovDeg) => { U.uPx.value = pxH / (2 * Math.tan(THREE.MathUtils.degToRad(fovDeg / 2))); };
@@ -585,8 +526,8 @@ export function buildUnderwater(root, d, ctx = {}) {
     }
     sGeo.attributes.position.needsUpdate = true; sGeo.attributes.aLife.needsUpdate = true; sGeo.attributes.aSize.needsUpdate = true; sGeo.attributes.aType.needsUpdate = true;
   };
-  aq.hideWater = () => { surface.visible = false; spray.visible = false; bubbles.visible = false; plank.visible = false; for (const ray of rays) ray.visible = false; };
-  aq.setTier({ id: 3, q: 3, detail: 3, rays: 12, bubbles: 140, plank: 420, weed: 128 });
+  aq.hideWater = () => { sparks.visible = false; surface.visible = false; spray.visible = false; bubbles.visible = false; plank.visible = false; for (const ray of rays) ray.visible = false; };
+  aq.setTier({ id: 3, q: 3, detail: 3, rays: 12, bubbles: 140, plank: 420, weed: 128, reef: 4, sparks: 80 });
   buildUnderwater._c = aq;
   return aq;
 }

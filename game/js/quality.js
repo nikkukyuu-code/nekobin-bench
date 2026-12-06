@@ -3,10 +3,10 @@
 export const TIER_LABEL = ['低', '中', '高', '最高'];
 // post: 1 = いったん MSAA のオフスクリーンに描いてから合成（ACES・ブルーム）。0 = 直接描く。
 export const TIERS = [
-  { id: 0, label: '低', post: 0, samples: 0, bloom: 0, shadow: 0, dprCap: { pc: 1, mobile: 2 }, budget: { pc: 1.4e6, mobile: 2.2e6 }, hi: { pc: 80, mobile: 120 }, q: 0, rays: 3, plank: 40, bubbles: 24, weed: 36, hiRes: 0, detail: 0, tex: 256 },
-  { id: 1, label: '中', post: 1, samples: 2, bloom: 0, shadow: 0, dprCap: { pc: 1.25, mobile: 2 }, budget: { pc: 2.4e6, mobile: 2.4e6 }, hi: { pc: 110, mobile: 150 }, q: 1, rays: 6, plank: 120, bubbles: 60, weed: 64, hiRes: 1, detail: 1, tex: 256 },
-  { id: 2, label: '高', post: 1, samples: 4, bloom: 1, shadow: 1, dprCap: { pc: 1.75, mobile: 2.5 }, budget: { pc: 3.2e6, mobile: 3.2e6 }, hi: { pc: 160, mobile: 190 }, q: 2, rays: 9, plank: 260, bubbles: 100, weed: 96, hiRes: 1, detail: 2, tex: 512 },
-  { id: 3, label: '最高', post: 1, samples: 4, bloom: 2, shadow: 2, dprCap: { pc: 3, mobile: 3 }, budget: { pc: 4.4e6, mobile: 4.4e6 }, hi: { pc: 220, mobile: 220 }, q: 3, rays: 12, plank: 420, bubbles: 140, weed: 128, hiRes: 2, detail: 3, tex: 512 },
+  { id: 0, label: '低', post: 0, samples: 0, bloom: 0, shadow: 0, dprCap: { pc: 1, mobile: 2 }, budget: { pc: 1.4e6, mobile: 2.2e6 }, hi: { pc: 80, mobile: 120 }, q: 0, rays: 3, plank: 40, bubbles: 24, weed: 36, reef: 1, sparks: 8, hiRes: 0, detail: 0, tex: 256 },
+  { id: 1, label: '中', post: 1, samples: 2, bloom: 0, shadow: 0, dprCap: { pc: 1.25, mobile: 2 }, budget: { pc: 2.4e6, mobile: 2.4e6 }, hi: { pc: 110, mobile: 150 }, q: 1, rays: 6, plank: 120, bubbles: 60, weed: 64, reef: 2, sparks: 26, hiRes: 1, detail: 1, tex: 256 },
+  { id: 2, label: '高', post: 1, samples: 4, bloom: 1, shadow: 1, dprCap: { pc: 1.75, mobile: 2.5 }, budget: { pc: 3.2e6, mobile: 3.2e6 }, hi: { pc: 160, mobile: 190 }, q: 2, rays: 9, plank: 260, bubbles: 100, weed: 96, reef: 3, sparks: 50, hiRes: 1, detail: 2, tex: 512 },
+  { id: 3, label: '最高', post: 1, samples: 4, bloom: 2, shadow: 2, dprCap: { pc: 3, mobile: 3 }, budget: { pc: 4.4e6, mobile: 4.4e6 }, hi: { pc: 220, mobile: 220 }, q: 3, rays: 12, plank: 420, bubbles: 140, weed: 128, reef: 4, sparks: 80, hiRes: 2, detail: 3, tex: 512 },
 ];
 const K_Q = 'nekobin-quality-v1';
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
