@@ -5,7 +5,7 @@
 <!--nk-autoupdate--><script>
 /* 自動更新: 新しい版が公開されたら、安全なとき（タイトル画面など・試合中でない）だけ自動で読み込み直す。記録(localStorage)には触れない。 */
 (function () {
-  var PAGE_LABEL = '2026-12-06 22:55:29';
+  var PAGE_LABEL = '2026-12-06 23:33:24';
   var URL = '/nekobin-bench/version.json', KEY = 'nkReloadFor:nekobin-bench', EVERY = 60;
   function safe() { try { return !!(document.querySelector('#screen-title.active, #screen-ranking.active') && !(document.activeElement && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName))); } catch (e) { return false; } }
   var busy = false;
@@ -31,9 +31,9 @@
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
   <meta name="theme-color" content="#fff3e2" />
   <title>ねこ瓶ベンチ β｜3D ねこベンチマーク</title>
-  <meta name="description" content="1000種類のねこを開いた海に注ぐ3D水中ベンチマーク（β版）。画面が30fpsを切らない範囲で一匹ずつ注ぎ、60秒の匹数を競います。ねこは魚みたいに泳ぎ続けます。" />
+  <meta name="description" content="1000種類のねこを猫出しから注ぐ3Dベンチマーク（β版）。画面が30fpsを切らない範囲で一匹ずつ注ぎ、60秒の匹数を競います。ねこは空中を落ちて水に入り、魚みたいに泳ぎ続けます。" />
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22%3E%3Ctext y=%22.9em%22 font-size=%2290%22%3E%F0%9F%90%B1%3C/text%3E%3C/svg%3E" />
-  <link rel="stylesheet" href="css/style.css?v=20261206225529" />
+  <link rel="stylesheet" href="css/style.css?v=20261206233324" />
 </head>
 <body>
   <canvas id="c"></canvas>
@@ -44,7 +44,7 @@
       <div class="beta-tag">β版</div>
       <p class="kicker">3D ねこベンチマーク</p>
       <h1>ねこ瓶<span>ベンチ</span></h1>
-      <p class="lead">60秒で何匹注げるか！ 水中のバケツから出たねこは、魚みたいに泳ぎ続けます。端末が速いほどたくさん注げる。<br />ねこは全<b>1000種類</b>。図鑑 <b id="dex-title">0/1000種</b></p>
+      <p class="lead">60秒で何匹注げるか！ 猫出しから落ちたねこは、水に入ってから魚みたいに泳ぎ続けます。端末が速いほどたくさん注げる。<br />ねこは全<b>1000種類</b>。図鑑 <b id="dex-title">0/1000種</b></p>
       <p class="fps-rule">画面が30fpsを切らない範囲で、できるだけ速くねこを注ぎます</p>
       <div class="modes">
         <button type="button" class="mode-card" id="card-pc"><span class="mc-ico">💻</span><b>PC版</b><small>超ミニねこ</small><span class="mc-best">ベスト <b id="best-pc">0匹</b></span></button>
@@ -53,7 +53,7 @@
       <button type="button" id="btn-start" class="big-btn">モバイル版でスタート</button>
       <button type="button" id="btn-ranking" class="sub-btn">🏆 ランキング</button>
       <p class="device">この端末: <b id="device-name">判定中…</b></p>
-      <p class="howto">バケツはドラッグ（PCは ←→ / A・D キーも）で左右に動かせます</p>
+      <p class="howto">猫出しはドラッグ（PCは ←→ / A・D キーも）で左右に動かせます</p>
       <p class="ver" id="ver"></p>
     </div>
   </section>
@@ -106,7 +106,7 @@
   <section id="screen-ranking" class="screen">
     <div class="rk-card">
       <header><button type="button" id="btn-rk-back" class="back">◀ 戻る</button><h2>🏆 ランキング</h2></header>
-      <p class="rk-desc">60秒で注いだねこの数（水底から落ちた分も全部含む。多いほど上位）。端末名は自動で表示されます。</p>
+      <p class="rk-desc">60秒で注いだねこの数（多いほど上位）。端末名は自動で表示されます。</p>
       <div class="rk-nick">
         <label for="rk-nick-input">ニックネーム</label>
         <div class="rk-nick-row"><input type="text" id="rk-nick-input" maxlength="12" autocomplete="off" enterkeyhint="done" placeholder="名無し" /><button type="button" id="btn-rk-nick-save" class="rk-save">変更</button></div>
@@ -120,6 +120,6 @@
     </div>
   </section>
 
-  <script type="module" src="js/main.js?v=20261206225529"></script>
+  <script type="module" src="js/main.js?v=20261206233324"></script>
 </body>
 </html>

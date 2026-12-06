@@ -1,20 +1,24 @@
 // ねこ瓶ベンチ — 泳ぎのシミュレーション（Web Worker から使う。Node のテストからも同じものを使う）。
-// ねこは水の中の注ぎ口から一匹ずつ出て、最後まで魚のように泳ぎ続ける（積もらない・止まらない）。
-// 物理エンジンは使わず、魚の「泳ぎ方」（進行方向へ向く・なめらかに曲がる・壁や仲間をよける・群れる）を毎ステップ計算する。
+// ねこは「猫出し」の出口から空中に出て、水面まで速く落ちて入水してから、最後まで魚のように泳ぎ続ける（積もらない・止まらない）。
+// 物理エンジンは使わず、空中の落下と、水中での魚の「泳ぎ方」（進行方向へ向く・なめらかに曲がる・壁や仲間をよける・群れる）を毎ステップ計算する。
 // 固定 1/60 秒ステップ。スコア＝注いだ総数（上限は注ぐ速さのコントローラが決める）。
 export const DT = 1 / 60;
-export const OPEN_R = 1.0;      // バケツ底の注ぎ口の半径（見た目のバケツと同じ）
-export const OPEN_Y = -0.8;     // 注ぎ口のローカル高さ
-export const BUCKET_UP = 2.2;   // バケツの高さ（水底の上の基準 H から）
-export const SURFACE_UP = 2.4;  // バケツの中心から水面までの高さ（注ぎ口がすっぽり水中に入る）
-export const SURF_PAD = 0.6;    // 画面の上端は水面よりこれだけ上まで映す
+export const OPEN_R = 1.0;      // 猫出し底の出口の半径（見た目の猫出しと同じ）
+export const OPEN_Y = -0.8;     // 出口のローカル高さ
+export const WATER_UP = 0.6;    // 基準 H から水面までの高さ
+export const AIR_GAP = 2.2;     // 猫出しの出口と水面のあいだの、見える空気のすきま
+export const SKY_PAD = 1.35;    // 画面の上端は猫出しの中心よりこれだけ上まで映す（空）
+export const EXIT_SPEED = 2.2;  // 以前の出口の速さ（m/s）
+export const FALL_SPEED = EXIT_SPEED * 10; // 空中を落ちる速さ（10倍）
 export const FLOOR_Y = 0.3;     // 水底（砂の上面）の高さ
-/** 水面の高さ。バケツはその下の水中にある。 */
-export const oceanSurface = (H) => H + BUCKET_UP + SURFACE_UP;
-/** 画面に映る広さ（カメラ・バケツの移動範囲・ねこの泳ぐ範囲）。水槽の寸法ではない。 */
+/** 水面の高さ。猫出しはその上の空中にあり、出口と水面のあいだに空気のすきまがある。 */
+export const oceanSurface = (H) => H + WATER_UP;
+/** 猫出し中心の世界高さ。出口はここから OPEN_Y だけ下。 */
+export const bucketYOf = (H) => oceanSurface(H) + AIR_GAP - OPEN_Y;
+/** 画面に映る広さ（カメラ・猫出しの移動範囲・ねこの泳ぐ範囲）。水槽の寸法ではない。 */
 export function worldDims(aspect, wide = false) {
   const a = Math.max(0.3, Math.min(2.6, aspect || 0.5));
-  const topPad = BUCKET_UP + SURFACE_UP + SURF_PAD, botPad = 1.0;
+  const topPad = (bucketYOf(0) + SKY_PAD), botPad = 1.0;
   let hx, H;
   if (a < 1) { hx = 3.1; H = Math.max(6.0, Math.min(16, (2 * hx + 0.5) / a - topPad - botPad)); }
   else { H = wide ? 4.4 : 5.2; hx = Math.max(3.4, Math.min(11, ((H + topPad + botPad) * a - 0.5) / 2)); }
@@ -83,17 +87,19 @@ export function createSim(opt) {
   const decor = seabedDecor(hx, hz);
   const sepR = Math.max(0.8, r * 3.0), sepR2 = sepR * sepR;
   const CS = sepR;
-  const nx = Math.ceil((2 * hx + 4) / CS) + 1, ny = Math.ceil((S + 1) / CS) + 1, nz = Math.ceil((2 * hz + 4) / CS) + 1;
+  const yTop = S + AIR_GAP + 2.5;
+  const nx = Math.ceil((2 * hx + 4) / CS) + 1, ny = Math.ceil((yTop + 1) / CS) + 1, nz = Math.ceil((2 * hz + 4) / CS) + 1;
   const ncell = nx * ny * nz;
   const cellStart = new Int32Array(ncell + 1), cellCnt = new Int32Array(ncell);
   let cap = 1024, n = 0;
-  let px, py, pz, yaw, pit, rol, spd, omg, wph, tmr, stv, bsp, dep, age, sed, fwx, fwz, typ, sch, order, cellOf, pose;
+  let px, py, pz, yaw, pit, rol, spd, omg, wph, tmr, stv, bsp, dep, age, sed, fwx, fwz, typ, air, sch, order, cellOf, pose;
   const alloc = (c, old) => {
     const f = (a) => { const b = new Float32Array(c); if (a) b.set(a.subarray(0, n)); return b; };
     px = f(old && px); py = f(old && py); pz = f(old && pz); yaw = f(old && yaw); pit = f(old && pit); rol = f(old && rol);
     spd = f(old && spd); omg = f(old && omg); wph = f(old && wph); tmr = f(old && tmr); stv = f(old && stv); bsp = f(old && bsp);
     dep = f(old && dep); age = f(old && age); sed = f(old && sed);
     const t2 = new Uint8Array(c); if (old) t2.set(typ.subarray(0, n)); typ = t2;
+    const a2 = new Uint8Array(c); if (old) a2.set(air.subarray(0, n)); air = a2;
     const s2 = new Int32Array(c); if (old) s2.set(sch.subarray(0, n)); sch = s2;
     order = new Int32Array(c); cellOf = new Int32Array(c);
     const p2 = new Float32Array(c * 10); if (old) p2.set(pose.subarray(0, n * 10)); pose = p2;
@@ -103,8 +109,8 @@ export function createSim(opt) {
   let sCx = new Float32Array(schoolCap), sCy = new Float32Array(schoolCap), sCz = new Float32Array(schoolCap), sFx = new Float32Array(schoolCap), sFz = new Float32Array(schoolCap), sN = new Float32Array(schoolCap);
   let tCx = new Float32Array(schoolCap), tCy = new Float32Array(schoolCap), tCz = new Float32Array(schoolCap), tFx = new Float32Array(schoolCap), tFz = new Float32Array(schoolCap), tN = new Float32Array(schoolCap);
   const s = {
-    nextId: 1, poured: 0, steps: 0, waterY: S, swimN: 0,
-    bucket: { x: 0, y: H + BUCKET_UP, rot: 0, vel: 0 },
+    nextId: 1, poured: 0, steps: 0, waterY: S, swimN: 0, splashes: [],
+    bucket: { x: 0, y: bucketYOf(H), rot: 0, vel: 0 },
     bounds: { xMax, zMax, yMin, yMax },
     get count() { return n; }, pose: () => pose,
   };
@@ -115,8 +121,8 @@ export function createSim(opt) {
     const g = (a) => { const b = new Float32Array(c); b.set(a); return b; };
     sCx = g(sCx); sCy = g(sCy); sCz = g(sCz); sFx = g(sFx); sFz = g(sFz); sN = g(sN); tCx = g(tCx); tCy = g(tCy); tCz = g(tCz); tFx = g(tFx); tFz = g(tFz); tN = g(tN); schoolCap = c;
   }
-  s.clear = () => { n = 0; s.nextId = 1; s.poured = 0; s.steps = 0; schoolN = 0; schoolSeq = 0; sN.fill(0); tN.fill(0); };
-  /** 注ぎ口（水中）から一匹だけ出す。出たあとは自分で泳ぎだす。 */
+  s.clear = () => { n = 0; s.nextId = 1; s.poured = 0; s.steps = 0; schoolN = 0; schoolSeq = 0; sN.fill(0); tN.fill(0); s.splashes.length = 0; };
+  /** 猫出しの出口（空中）から一匹だけ出す。空中を速く落ち、水面に入ってから自分で泳ぎだす。 */
   s.pourOne = (rnd, onCat) => {
     if (n >= cap) { cap *= 2; alloc(cap, true); }
     const b = s.bucket, sn = Math.sin(b.rot), cs = Math.cos(b.rot);
@@ -125,12 +131,13 @@ export function createSim(opt) {
     const k = n++;
     const id = s.nextId++;
     const ty = swimTypeOf(id), T = SWIM_TYPES[ty];
-    px[k] = b.x + lx * cs - ly * sn; py[k] = b.y + lx * sn + ly * cs; pz[k] = (rnd() - 0.5) * 0.5;
-    // 注ぎ口から出る向き: 下むき（バケツの傾きにそう）に、ランダムな横向きをまぜる
-    const dx0 = sn * 0.8 + (rnd() - 0.5) * 1.3, dy0 = -cs * 0.8, dz0 = (rnd() - 0.5) * 0.8;
+    px[k] = b.x + lx * cs - ly * sn; py[k] = b.y + lx * sn + ly * cs; pz[k] = (rnd() - 0.5) * 0.35;
+    // 出口から出る向き: 下むき（猫出しの傾きにそう）に、少しだけ横向きをまぜる
+    const dx0 = sn * 0.95 + (rnd() - 0.5) * 0.28, dy0 = -cs * 0.95, dz0 = (rnd() - 0.5) * 0.2;
     const len = Math.hypot(dx0, dy0, dz0) || 1;
-    yaw[k] = Math.atan2(dx0, dz0); pit[k] = Math.asin(dy0 / len); rol[k] = 0;
-    spd[k] = 2.2; omg[k] = 0; wph[k] = rnd() * TAU; tmr[k] = 0; stv[k] = 0; age[k] = 0; sed[k] = rnd();
+    yaw[k] = Math.atan2(dx0, dz0); pit[k] = Math.asin(Math.max(-1, Math.min(1, dy0 / len))); rol[k] = 0;
+    spd[k] = FALL_SPEED; omg[k] = 0; wph[k] = rnd() * TAU; tmr[k] = 0; stv[k] = 0; age[k] = 0; sed[k] = rnd();
+    air[k] = 1;
     bsp[k] = T.v[0] + (T.v[1] - T.v[0]) * rnd();
     dep[k] = T.d[0] + (T.d[1] - T.d[0]) * rnd();
     typ[k] = ty;
@@ -168,6 +175,25 @@ export function createSim(opt) {
     for (let k = 0; k < n; k++) {
       const ty = typ[k], T = SWIM_TYPES[ty];
       let x = px[k], y = py[k], z = pz[k], yw = yaw[k], pt = pit[k], sp = spd[k];
+      // 空中を落下中（水面に入るまでは泳がない）
+      if (air[k]) {
+        age[k] += dt;
+        const cpt = Math.cos(pt);
+        x += Math.sin(yw) * cpt * sp * dt;
+        y += Math.sin(pt) * sp * dt;
+        z += Math.cos(yw) * cpt * sp * dt;
+        wph[k] = (wph[k] + TAU * 1.15 * dt) % TAU;
+        const o = k * 10; pose[o + 8] = 0.045; pose[o + 9] = 0;
+        if (y <= S) {
+          air[k] = 0;
+          age[k] = 0.9;
+          spd[k] = Math.min(2.4, Math.max(bsp[k], 1.15));
+          pit[k] = Math.max(-0.7, pt * 0.35);
+          s.splashes.push(x, z);
+        }
+        px[k] = x; py[k] = y; pz[k] = z;
+        continue;
+      }
       const a = (age[k] += dt);
       const spawnW = smooth01(a / 1.3);
       const cp = Math.cos(pt), fx = Math.sin(yw) * cp, fy = Math.sin(pt), fz = Math.cos(yw) * cp;
@@ -202,7 +228,7 @@ export function createSim(opt) {
         case 13: bias = stv[k] * 0.8; pitchT = 0.55 * Math.sin(t * 0.8 + ph); if ((tmr[k] -= dt) <= 0) { stv[k] = -stv[k]; tmr[k] = 5 + rr() * 5; } break;
         default: break;
       }
-      // --- 行きたい向き（壁・水面・水底・仲間・岩・バケツをよける） ---
+      // --- 行きたい向き（壁・水面・水底・仲間・岩・猫出しをよける） ---
       let dx = fx, dy = fy * 0.7, dz = fz * 0.35;
       const mx = 1.4, my = 0.9, mz = 0.6;
       if (x > xMax - mx) dx -= (x - (xMax - mx)) / mx * 3.2; else if (x < -xMax + mx) dx += ((-xMax + mx) - x) / mx * 3.2;
@@ -245,7 +271,7 @@ export function createSim(opt) {
           dx += sFx[sc] / al * 0.7; dz += sFz[sc] / al * 0.4;
         }
       }
-      // バケツ（注ぎ口から出たてのねこは通れる）
+      // 猫出し（出たて・落下中のねこは通れる）
       if (a > 1.0) {
         const bx = x - bxs, by2 = y - bys;
         if (Math.abs(bx) < 1.9 && by2 > -1.1 && by2 < 1.6 && Math.abs(z) < 1.7) {
@@ -274,9 +300,9 @@ export function createSim(opt) {
       if (pT > pLim) pT = pLim; else if (pT < -pLim) pT = -pLim;
       let dp = (pT - pt) * 2.6; if (dp > 1.6) dp = 1.6; else if (dp < -1.6) dp = -1.6;
       pt += dp * dt; if (pt > pLim) pt = pLim; else if (pt < -pLim) pt = -pLim; pit[k] = pt;
-      // --- 速さ（出口では勢いよく、すぐにその子の泳ぎへ） ---
+      // --- 速さ（入水直後は少し勢いを残して、すぐにその子の泳ぎへ） ---
       let target = sDes * (1 - 0.22 * Math.min(1, Math.abs(om) / (turnMax + 0.5)));
-      if (spawnW < 1) target = 2.2 + (target - 2.2) * spawnW;
+      if (spawnW < 1) target = spd[k] * (1 - spawnW) + target * spawnW;
       sp += (target - sp) * (1 - Math.exp(-dt * kAcc)); spd[k] = sp;
       const cpt = Math.cos(pt);
       x += Math.sin(yaw[k]) * cpt * sp * dt; y += Math.sin(pt) * sp * dt; z += Math.cos(yaw[k]) * cpt * sp * dt;

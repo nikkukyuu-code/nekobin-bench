@@ -1,7 +1,7 @@
 // ねこ瓶ベンチ — 泳ぎ専用 Web Worker。描画とは別スレッドで、ねこの泳ぎを固定 1/60 秒ステップで計算する。
-// ねこは水中の注ぎ口から一匹ずつ出す。注ぐ間隔はメインスレッドが測った描画FPSに合わせて送ってくる。
+// ねこは猫出しの出口から空中に出て水面まで落ちる。出す間隔はメインスレッドが測った描画FPSに合わせて送ってくる。
 // 計算が実時間に遅れそうなときはこちらでも間隔を広げる（動きがスローモーションにならないように）。
-import { createSim, catKind, DT } from './physics-core.js?v=20261206225529';
+import { createSim, catKind, DT } from './physics-core.js?v=20261206233324';
 
 const RUN_MS = 60000, SNAP_MS = 16;
 let sim = null, mode = 'idle'; // idle | demo | run | settle
@@ -55,10 +55,12 @@ function snapshot(now, force) {
   const total = sim.count;
   if (!bufPose || bufPose.length < total * 10) { let c = 1024; while (c < Math.max(total, 1)) c *= 2; bufPose = new Float32Array(c * 10); }
   bufPose.set(sim.pose().subarray(0, total * 10));
+  const splashes = sim.splashes.length ? sim.splashes.splice(0, sim.splashes.length) : null;
   const msg = {
     t: 'snap', ep: epoch, n: total, pose: bufPose, poured, steps: sim.steps, sps, mode,
     waterY: sim.waterY, stepMs: stepMsEma, interval: pourInterval,
     newKinds: newKinds.length ? newKinds : null,
+    splashes,
   };
   if (newKinds.length) newKinds = [];
   postMessage(msg, [bufPose.buffer]);

@@ -1,22 +1,23 @@
-// ねこ瓶ベンチ — 3D ねこ注ぎベンチマーク (three.js 描画 + Rapier 物理を Web Worker で全力実行)
+// ねこ瓶ベンチ — 3D ねこ注ぎベンチマーク (three.js 描画 + 猫出しからの落下と水中の泳ぎを Web Worker で計算)
 import * as THREE from './vendor/three.module.min.js';
-import { catKind, catFace, catMotion, catPhase, catScale, BUCKET_UP, OPEN_R, OPEN_Y, SURF_PAD, worldDims, oceanSurface, SWIM_TYPES, swimTypeOf } from './physics-core.js?v=20261206225529';
-import { buildUnderwater } from './underwater.js?v=20261206225529';
-import { BUILD_TIME } from './version.js?v=20261206225529';
-import { kindInfo, makeFaceAtlas, makeCatGeometry, makeCatMaterial, FACES, MOTIONS, POSES, catPose } from './cats.js?v=20261206225529';
-import * as fx from './fx.js?v=20261206225529';
-import { detectDevice, isMobileLike } from './device.js?v=20261206225529';
-import * as rank from './rank.js?v=20261206225529';
-import { createPace, PACE_TARGET, PACE_FLOOR, INT_START } from './pace.js?v=20261206225529';
+import { catKind, catFace, catMotion, catPhase, catScale, OPEN_R, OPEN_Y, SKY_PAD, bucketYOf, worldDims, oceanSurface, SWIM_TYPES, swimTypeOf } from './physics-core.js?v=20261206233324';
+import { buildUnderwater } from './underwater.js?v=20261206233324';
+import { BUILD_TIME } from './version.js?v=20261206233324';
+import { kindInfo, makeFaceAtlas, makeCatGeometry, makeCatMaterial, FACES, MOTIONS, POSES, catPose } from './cats.js?v=20261206233324';
+import * as fx from './fx.js?v=20261206233324';
+import { detectDevice, isMobileLike } from './device.js?v=20261206233324';
+import * as rank from './rank.js?v=20261206233324';
+import { createPace, PACE_TARGET, PACE_FLOOR, INT_START } from './pace.js?v=20261206233324';
 
 const $ = (id) => document.getElementById(id);
 const RUN_SEC = 60;
-// ・ねこは水中の注ぎ口から一匹ずつ出す。注ぐ速さ（匹/秒）は画面の描画FPS（約0.5秒で平滑）で調整する。
+// ・ねこは猫出しの出口から一匹ずつ空中に出る。注ぐ速さ（匹/秒）は画面の描画FPS（約0.5秒で平滑）で調整する。
 // ・30fps を切りそうなら注ぐ速さをゆるめ、余裕があれば少しずつ速くする（上限は約8匹/秒。ゆったり出る）。
+// ・空中は以前の10倍の速さで落ち、水面でしぶきと泡を出してから、水中では普通に泳ぐ。
 // ・泳ぎ（魚のように進行方向へ向く・壁や仲間をよける・群れる・14タイプ）は別スレッドの Web Worker で固定 1/60 秒ステップ。
 // ・ねこは最後まで泳ぎ続ける（積もらない・止まらない）。数が増えるほど描画は重くなり、注げる数はFPSが決める。
 // ・スコア＝60秒（実時間）で注いだ総数。
-// ・魚は出さない。水槽や充填％はない。バケツは水中にあり、水面はその上。
+// ・魚は出さない。水槽や充填％はない。猫出しは水面の上の空中にあり、出口と水面のあいだにすきまがある。
 const MODES = {
   mobile: { key: 'mobile', label: 'モバイル版', sub: 'ミニねこ・スマホ最適化', r: 0.3, dpr: 2, hi: 300 },
   pc: { key: 'pc', label: 'PC版', sub: '超ミニねこ', r: 0.22, dpr: 1.5, hi: 500 },
@@ -41,12 +42,12 @@ $('ver').textContent = 'β版 ' + fmt.format(new Date(BUILD_TIME)).replace('T', 
 /* ---------- three.js ---------- */
 const canvas = $('c');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' });
-renderer.setClearColor(0x0a3d5c, 1);
-renderer.shadowMap.enabled = false; // 影の描画は毎フレームの追加パス。バケツは水面近く・水底は遠いので、影なしにして軽くする
+renderer.setClearColor(0x87c6ef, 1);
+renderer.shadowMap.enabled = false; // 影の描画は毎フレームの追加パス。猫出しは空中・水底は遠いので、影なしにして軽くする
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(38, 1, 0.1, 200);
-scene.add(new THREE.HemisphereLight(0x9fe8ff, 0x0a3a58, 1.15));
-const sun = new THREE.DirectionalLight(0xd8f4ff, 1.25); sun.position.set(3, 18, 6);
+scene.add(new THREE.HemisphereLight(0xfff3d8, 0x0a3a58, 1.2));
+const sun = new THREE.DirectionalLight(0xfff2cc, 1.3); sun.position.set(3, 22, 6);
 sun.castShadow = false; sun.shadow.mapSize.set(1024, 1024); sun.shadow.radius = 3.5; sun.shadow.bias = -0.0007;
 { const sc = sun.shadow.camera; sc.near = 1; sc.far = 48; sc.left = sc.bottom = -14; sc.right = sc.top = 14; }
 scene.add(sun);
@@ -67,7 +68,7 @@ const catMat = makeCatMaterial(faceTex);
 
 /* ---------- world (rebuilt per mode) ---------- */
 let M = { ...MODES.mobile, ...worldDims(0.45) }, aq = null, sceneRoot, catsHi = null, catsLo = null, bucket, loCap = 0;
-let waterY = 0, epoch = 0, snapPending = null, lookN = 0, shownN = 0, snapSwimTypes = 0;
+let waterY = 0, epoch = 0, snapPending = null, lookN = 0, shownN = 0, snapSwimTypes = 0, fallingNow = [];
 let attrHi = null, attrLo = null;
 function buildWorld(mode, demo = false) {
   const asp = innerWidth / Math.max(1, innerHeight);
@@ -76,15 +77,15 @@ function buildWorld(mode, demo = false) {
   sceneRoot = new THREE.Group(); scene.add(sceneRoot);
   const { hx, hz, H } = M;
   { const sc = sun.shadow.camera, e = hx + 5; sc.left = sc.bottom = -e; sc.right = sc.top = e; sc.far = 60; sc.updateProjectionMatrix(); }
-  // 画面全体が海の中（砂・岩・海藻・光の筋・泡・水面のゆらぎ）。水槽も囲いもない。物理は広い水底＋岩の球。
-  scene.background = new THREE.Color(0x15688a);
-  scene.fog = new THREE.FogExp2(0x15688a, 0.016);
+  // 上は空、中ほどに水面、下は水中（砂・岩・海藻・光の筋・泡）。水槽も囲いもない。
+  scene.background = new THREE.Color(0x87c6ef);
+  scene.fog = new THREE.Fog(0xc5e8fa, 48, 130);
   aq = buildUnderwater(sceneRoot, { hx, hz, H, r: M.r });
   waterY = oceanSurface(H);
-  // cat-ear bucket（ねこだけを注ぐ。底の注ぎ口・傾き・左右操作はそのまま）
+  // 猫出し（ねこだけを出す。底の出口・傾き・左右操作はそのまま）
   bucket = new THREE.Group();
   const bm = new THREE.MeshStandardMaterial({ color: 0xff9a3c, roughness: 0.42, metalness: 0.08, side: THREE.DoubleSide });
-  // 底が大きく開いたねこみみバケツ。注ぎ口（半径 OPEN_R）からねこが一匹ずつ真下(バケツの下向き)に出る。
+  // 底が大きく開いたねこみみの猫出し。出口（半径 OPEN_R）からねこが一匹ずつ真下（猫出しの下向き）に出て、空中を落ちる。
   const prof = [[1.32, 0.5], [1.2, 0.1], [1.08, -0.42], [OPEN_R, OPEN_Y]].map(([x, y]) => new THREE.Vector2(x, y));
   const pail = new THREE.Mesh(new THREE.LatheGeometry(prof, 64), bm); pail.castShadow = true; bucket.add(pail);
   const innerWall = new THREE.Mesh(new THREE.LatheGeometry(prof.map((v) => new THREE.Vector2(v.x * 0.97, v.y)), 64), new THREE.MeshStandardMaterial({ color: 0x8a4a1c, roughness: 0.7, side: THREE.BackSide })); bucket.add(innerWall);
@@ -95,7 +96,7 @@ function buildWorld(mode, demo = false) {
   fg.beginPath(); fg.arc(36, 28, 10, Math.PI * 1.1, Math.PI * 1.9); fg.stroke(); fg.beginPath(); fg.arc(92, 28, 10, Math.PI * 1.1, Math.PI * 1.9); fg.stroke(); fg.beginPath(); fg.arc(56, 40, 8, 0.2, Math.PI - 0.2); fg.arc(72, 40, 8, 0.2, Math.PI - 0.2); fg.stroke();
   const ft = new THREE.CanvasTexture(fc); ft.colorSpace = THREE.SRGBColorSpace;
   const face = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 0.55), new THREE.MeshBasicMaterial({ map: ft, transparent: true })); face.position.set(0, 0.12, 1.19); face.rotation.x = -0.1; bucket.add(face);
-  bucket.position.set(0, H + BUCKET_UP, 0); sceneRoot.add(bucket);
+  bucket.position.set(0, bucketYOf(H), 0); sceneRoot.add(bucket);
   // cats（新しいねこ M.hi 匹は高ポリ、古いねこは軽量メッシュ。ねこの数に上限はない）
   if (catsHi) { catsHi.dispose(); catsHi = null; } if (catsLo) { catsLo.dispose(); catsLo = null; }
   if (snapPending) { postW({ t: 'buf', pose: snapPending.pose }, [snapPending.pose.buffer]); snapPending = null; }
@@ -139,8 +140,8 @@ function resize() {
   renderer.setPixelRatio(Math.min(devicePixelRatio || 1, M.dpr));
   renderer.setSize(w, h, false);
   camera.aspect = w / h;
-  // 水の中の空間が画面いっぱいに見えるように（縦長のスマホも横長のPCも）。上に水面とバケツ、下に水底。
-  const top = oceanSurface(M.H) + SURF_PAD, bottom = -1.0, halfW = M.hx + 0.3;
+  // 上に空と猫出し、その下に水面、さらに下に水中と水底が見えるように（縦長のスマホも横長のPCも）。
+  const top = bucketYOf(M.H) + SKY_PAD, bottom = -1.0, halfW = M.hx + 0.3;
   const cy = (top + bottom) / 2, hh = (top - bottom) / 2;
   const vt = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
   const dist = Math.max(hh / vt, halfW / (vt * camera.aspect) + M.hz) * 1.01;
@@ -157,7 +158,7 @@ let fpsSamples = 0, fpsSum = 0, deviceName = '判定中…', lastTick = 0, newKi
 detectDevice().then((d) => { deviceName = d; $('device-name').textContent = d; });
 
 /* ---------- physics worker ---------- */
-const worker = new Worker(new URL('./physics-worker.js?v=20261206225529', import.meta.url), { type: 'module' });
+const worker = new Worker(new URL('./physics-worker.js?v=20261206233324', import.meta.url), { type: 'module' });
 let physReady = false, physVersion = '';
 function postW(m, tr) { worker.postMessage(m, tr || []); }
 worker.onerror = (e) => { console.error('physics worker error', e.message || e); };
@@ -274,6 +275,12 @@ function writeWig(at, slot, pose, p) { at.setXYZ(slot, pose[p + 7], pose[p + 8],
 function consumeSnap() {
   const m = snapPending; if (!m) return; snapPending = null;
   const n = m.n, pose = m.pose, r = M.r * 1.08, HI = M.hi;
+  if (aq && m.splashes && m.splashes.length) {
+    for (let i = 0; i + 1 < m.splashes.length; i += 2) aq.splash(m.splashes[i], m.splashes[i + 1]);
+  }
+  fallingNow = [];
+  for (let k = 0; k < n; k++) { const y = pose[k * 10 + 1]; if (y > waterY + 0.05) fallingNow.push(pose[k * 10], y, pose[k * 10 + 2]); }
+
   if (!catsHi) { postW({ t: 'buf', pose }, [pose.buffer]); return; }
   ensureLo(n);
   const from = lookN;
@@ -292,8 +299,7 @@ function consumeSnap() {
   catsHi.count = hiN; catsLo.count = loN; snapN = n; snapDirty = true;
   if (n > from) {
     lookDirty = true; lookFrom = from; lookTo = n;
-    // 注ぎ口から出るときの小さな泡
-    if (aq && n > shownN) { const b = bucket.position, rot = bucketRot, ly = OPEN_Y - M.r * 0.9; aq.puff(b.x - ly * Math.sin(rot), b.y + ly * Math.cos(rot), 0, Math.min(3, n - shownN) * 2); }
+    // 入水のしぶきはスナップショットの splashes で出す（空中の出口では泡を出さない）
   }
   lookN = n; shownN = n;
   // バッファを Worker に返す（返したら次の姿勢が届く＝描画が計算を待たせることはない）
@@ -330,7 +336,7 @@ function clearCats() {
   if (catsHi) catsHi.count = 0; if (catsLo) catsLo.count = 0; lookN = 0; shownN = 0; snapN = 0;
 }
 
-/* ---------- input: move the bucket ---------- */
+/* ---------- input: move the 猫出し ---------- */
 const ray = new THREE.Raycaster(), plane = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0), hit = new THREE.Vector3(), ndc = new THREE.Vector2();
 function pointerToX(e) {
   ndc.set((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1); ray.setFromCamera(ndc, camera);
@@ -478,7 +484,7 @@ function loop(now) {
   const xMax = M.bx;
   const tiltTarget = -THREE.MathUtils.clamp(bucketX / xMax, -1, 1) * 0.5 - THREE.MathUtils.clamp(bucketVel * 0.05, -0.18, 0.18);
   bucketRot += (tiltTarget - bucketRot) * Math.min(1, dt * 10);
-  if (bucket) { bucket.position.x = bucketX; bucket.rotation.z = bucketRot; bucket.position.y = M.H + BUCKET_UP + Math.sin(now / 400) * 0.04; postW({ t: 'bucket', x: bucketX, y: bucket.position.y, rot: bucketRot, vel: bucketVel }); }
+  if (bucket) { bucket.position.x = bucketX; bucket.rotation.z = bucketRot; bucket.position.y = bucketYOf(M.H) + Math.sin(now / 400) * 0.04; postW({ t: 'bucket', x: bucketX, y: bucket.position.y, rot: bucketRot, vel: bucketVel }); }
   let left = RUN_SEC;
   if (state === 'run') { left = Math.max(0, RUN_SEC - (performance.now() - runStart) / 1000); fpsSum += Math.min(1 / dt, 1000); fpsSamples++; } // timer = real wall clock
   catMat.uniforms.uTime.value = now / 1000; catMat.uniforms.uAnimFrom.value = posePreviewIdx >= 0 ? 1e6 : 0;
@@ -551,4 +557,4 @@ rank.fetchMe().then((r) => { if (r && r.bests) { for (const m in r.bests) setBes
 /* ---------- boot: title shows a slow demo pour ---------- */
 buildWorld(curMode, true); refreshTitle(); show('screen-title');
 requestAnimationFrame(loop);
-window.__nb = { get state() { return state; }, get poured() { return poured; }, get cats() { return snapN; }, get hi() { return catsHi ? catsHi.count : 0; }, get lo() { return catsLo ? catsLo.count : 0; }, get rate() { return catsPerSec; }, get sps() { return stepsPerSec; }, get ticks() { return totalSteps; }, get waterY() { return waterY; }, perf, get bucketRot() { return bucketRot; }, get device() { return deviceName; }, get token() { return token; }, kindInfo, get camera() { return camera; }, hideWater() { if (aq) aq.hideWater(); }, get dims() { return { hx: M.hx, hz: M.hz, H: M.H, bx: M.bx, surface: oceanSurface(M.H), hi: M.hi }; }, poseOf: catPose, poses: POSES, posePreview, get fps() { return pace.fpsSmooth; }, get fpsMin() { return pace.fpsMin; }, get interval() { return pace.interval; }, get protecting() { return pace.protect; }, get paceLog() { return paceLog; }, get longTasks() { return longTasks; }, swimTypes: SWIM_TYPES.map((t) => t.name), swimTypeOf, get catPose() { return snapPending; } };
+window.__nb = { get state() { return state; }, get poured() { return poured; }, get cats() { return snapN; }, get hi() { return catsHi ? catsHi.count : 0; }, get lo() { return catsLo ? catsLo.count : 0; }, get rate() { return catsPerSec; }, get sps() { return stepsPerSec; }, get ticks() { return totalSteps; }, get waterY() { return waterY; }, perf, get bucketRot() { return bucketRot; }, get device() { return deviceName; }, get token() { return token; }, kindInfo, get camera() { return camera; }, hideWater() { if (aq) aq.hideWater(); }, get dims() { return { hx: M.hx, hz: M.hz, H: M.H, bx: M.bx, surface: oceanSurface(M.H), bucketY: bucketYOf(M.H), openY: bucketYOf(M.H) + OPEN_Y, hi: M.hi }; }, poseOf: catPose, poses: POSES, posePreview, get fps() { return pace.fpsSmooth; }, get fpsMin() { return pace.fpsMin; }, get interval() { return pace.interval; }, get protecting() { return pace.protect; }, get paceLog() { return paceLog; }, get longTasks() { return longTasks; }, swimTypes: SWIM_TYPES.map((t) => t.name), swimTypeOf, get catPose() { return snapPending; }, get falling() { return fallingNow; } };
