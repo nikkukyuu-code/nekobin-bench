@@ -1,7 +1,7 @@
 // ねこ瓶ベンチ — 泳ぎ専用 Web Worker。描画とは別スレッドで、ねこの泳ぎを固定 1/60 秒ステップで計算する。
 // ねこは猫出しの出口から空中に出て水面まで落ちる。出す間隔はメインスレッドが測った描画FPSに合わせて送ってくる。
 // 計算が実時間に遅れそうなときはこちらでも間隔を広げる（動きがスローモーションにならないように）。
-import { createSim, catKind, DT } from './physics-core.js?v=20261206234411';
+import { createSim, catKind, DT } from './physics-core.js?v=20261207000134';
 
 const RUN_MS = 60000, SNAP_MS = 16;
 let sim = null, mode = 'idle'; // idle | demo | run | settle
@@ -30,7 +30,7 @@ function tick() {
       const nowS = performance.now();
       if (mode === 'run' && autoPour) {
         let spawned = 0;
-        while (pourNext <= nowS && spawned < 2) { sim.pourOne(rnd, onRunCat); pourNext += pourInterval; spawned++; }
+        while (pourNext <= nowS && spawned < 4) { sim.pourOne(rnd, onRunCat); pourNext += pourInterval; spawned++; }
         if (pourNext < nowS - pourInterval * 2) pourNext = nowS;
       } else if (mode === 'demo' && sim.count < 40 && t0 - demoT > 450) { demoT = t0; sim.pourOne(rnd, null); }
       const s0 = performance.now();
@@ -55,10 +55,12 @@ function snapshot(now, force) {
   const total = sim.count;
   if (!bufPose || bufPose.length < total * 10) { let c = 1024; while (c < Math.max(total, 1)) c *= 2; bufPose = new Float32Array(c * 10); }
   bufPose.set(sim.pose().subarray(0, total * 10));
+  const ids = new Int32Array(total);
+  if (total) ids.set(sim.ids().subarray(0, total));
   const splashes = sim.splashes.length ? sim.splashes.splice(0, sim.splashes.length) : null;
   const msg = {
-    t: 'snap', ep: epoch, n: total, pose: bufPose, poured, steps: sim.steps, sps, mode,
-    waterY: sim.waterY, stepMs: stepMsEma, interval: pourInterval,
+    t: 'snap', ep: epoch, n: total, pose: bufPose, ids, poured, steps: sim.steps, sps, mode,
+    waterY: sim.waterY, stepMs: stepMsEma, interval: pourInterval, liveCap: sim.liveCap,
     newKinds: newKinds.length ? newKinds : null,
     splashes,
   };
@@ -78,12 +80,13 @@ onmessage = (e) => {
   if (m.t === 'buf') { bufPose = m.pose; haveBuf = true; return; }
   if (m.t === 'bucket') { if (sim) { const b = sim.bucket; b.x = m.x; b.y = m.y; b.rot = m.rot; b.vel = m.vel; } return; }
   if (m.t === 'auto') { autoPour = !!m.on; return; }
-  if (m.t === 'pace') { if (Number.isFinite(m.interval) && m.interval > 0) pourInterval = m.interval; return; }
+  if (m.t === 'pace') { if (Number.isFinite(m.interval) && m.interval > 0) pourInterval = m.interval; if (Number.isFinite(m.liveCap) && m.liveCap > 0) sim && sim.setLiveCap(m.liveCap); return; }
   if (m.t === 'init') { epoch = m.ep | 0; reset(m.opt); mode = m.demo ? 'demo' : 'idle'; paceT = performance.now(); demoT = 0; kick(); postMessage({ t: 'loaded', version: 'swim-1' }); postMessage({ t: 'ready' }); return; }
   if (m.t === 'start') { // 計測開始（60秒は Worker 自身の時計で測る）
     if (!sim) return;
     sim.clear(); poured = 0; runKinds = new Uint8Array(1000); newKinds = []; autoPour = m.auto !== false;
     if (Number.isFinite(m.interval) && m.interval > 0) pourInterval = m.interval;
+    if (Number.isFinite(m.liveCap) && m.liveCap > 0) sim.setLiveCap(m.liveCap);
     mode = 'run'; runEnd = performance.now() + RUN_MS; spsWin = 0; spsT = performance.now();
     paceT = performance.now(); pourNext = paceT; stepMsEma = 1; kick();
     return;

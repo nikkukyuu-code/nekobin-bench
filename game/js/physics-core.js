@@ -92,7 +92,7 @@ export function createSim(opt) {
   const ncell = nx * ny * nz;
   const cellStart = new Int32Array(ncell + 1), cellCnt = new Int32Array(ncell);
   let cap = 1024, n = 0;
-  let px, py, pz, yaw, pit, rol, spd, omg, wph, tmr, stv, bsp, dep, age, sed, fwx, fwz, typ, air, sch, order, cellOf, pose;
+  let px, py, pz, yaw, pit, rol, spd, omg, wph, tmr, stv, bsp, dep, age, sed, fwx, fwz, typ, air, sch, order, cellOf, pose, id;
   const alloc = (c, old) => {
     const f = (a) => { const b = new Float32Array(c); if (a) b.set(a.subarray(0, n)); return b; };
     px = f(old && px); py = f(old && py); pz = f(old && pz); yaw = f(old && yaw); pit = f(old && pit); rol = f(old && rol);
@@ -101,6 +101,7 @@ export function createSim(opt) {
     const t2 = new Uint8Array(c); if (old) t2.set(typ.subarray(0, n)); typ = t2;
     const a2 = new Uint8Array(c); if (old) a2.set(air.subarray(0, n)); air = a2;
     const s2 = new Int32Array(c); if (old) s2.set(sch.subarray(0, n)); sch = s2;
+    const i2 = new Int32Array(c); if (old) i2.set(id.subarray(0, n)); id = i2;
     order = new Int32Array(c); cellOf = new Int32Array(c);
     const p2 = new Float32Array(c * 10); if (old) p2.set(pose.subarray(0, n * 10)); pose = p2;
   };
@@ -110,9 +111,10 @@ export function createSim(opt) {
   let tCx = new Float32Array(schoolCap), tCy = new Float32Array(schoolCap), tCz = new Float32Array(schoolCap), tFx = new Float32Array(schoolCap), tFz = new Float32Array(schoolCap), tN = new Float32Array(schoolCap);
   const s = {
     nextId: 1, poured: 0, steps: 0, waterY: S, swimN: 0, splashes: [],
+    liveCap: 10000, recyc: 0,
     bucket: { x: 0, y: bucketYOf(H), rot: 0, vel: 0 },
     bounds: { xMax, zMax, yMin, yMax },
-    get count() { return n; }, pose: () => pose,
+    get count() { return n; }, pose: () => pose, ids: () => id,
   };
   let rs = 12345;
   const rr = () => { rs = (rs + 0x6d2b79f5) | 0; let t = Math.imul(rs ^ (rs >>> 15), 1 | rs); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
@@ -121,16 +123,21 @@ export function createSim(opt) {
     const g = (a) => { const b = new Float32Array(c); b.set(a); return b; };
     sCx = g(sCx); sCy = g(sCy); sCz = g(sCz); sFx = g(sFx); sFz = g(sFz); sN = g(sN); tCx = g(tCx); tCy = g(tCy); tCz = g(tCz); tFx = g(tFx); tFz = g(tFz); tN = g(tN); schoolCap = c;
   }
-  s.clear = () => { n = 0; s.nextId = 1; s.poured = 0; s.steps = 0; schoolN = 0; schoolSeq = 0; sN.fill(0); tN.fill(0); s.splashes.length = 0; };
+  s.clear = () => { n = 0; s.nextId = 1; s.poured = 0; s.steps = 0; s.recyc = 0; schoolN = 0; schoolSeq = 0; sN.fill(0); tN.fill(0); s.splashes.length = 0; };
+  s.setLiveCap = (c) => { const v = Math.max(1, c | 0); s.liveCap = v; if (n > v) n = v; };
+
   /** 猫出しの出口（空中）から一匹だけ出す。空中を速く落ち、水面に入ってから自分で泳ぎだす。 */
   s.pourOne = (rnd, onCat) => {
-    if (n >= cap) { cap *= 2; alloc(cap, true); }
+    if (n < s.liveCap && n >= cap) { cap *= 2; alloc(cap, true); }
     const b = s.bucket, sn = Math.sin(b.rot), cs = Math.cos(b.rot);
     const ly = OPEN_Y - r * 0.9;
     const lx = (rnd() - 0.5) * OPEN_R * 0.5;
-    const k = n++;
-    const id = s.nextId++;
-    const ty = swimTypeOf(id), T = SWIM_TYPES[ty];
+    let k;
+    if (n < s.liveCap) k = n++;
+    else { k = s.recyc % n; s.recyc = k + 1; } // 古いスロットを再利用（スコアは注いだ数のまま）
+    const nid = s.nextId++;
+    const ty = swimTypeOf(nid), T = SWIM_TYPES[ty];
+    id[k] = nid;
     px[k] = b.x + lx * cs - ly * sn; py[k] = b.y + lx * sn + ly * cs; pz[k] = (rnd() - 0.5) * 0.35;
     // 出口から出る向き: 下むき（猫出しの傾きにそう）に、少しだけ横向きをまぜる
     const dx0 = sn * 0.95 + (rnd() - 0.5) * 0.28, dy0 = -cs * 0.95, dz0 = (rnd() - 0.5) * 0.2;
@@ -147,7 +154,7 @@ export function createSim(opt) {
     if (ty === 4 || ty === 13) stv[k] = (rnd() < 0.5 ? -1 : 1) * (1.3 + rnd() * 0.9);
     if (ty === 2) tmr[k] = 0.8 + rnd() * 1.6;
     if (ty === 8 || ty === 9 || ty === 11 || ty === 12) tmr[k] = 0.4 + rnd() * 0.8;
-    if (onCat) onCat(id);
+    if (onCat) onCat(nid);
     return 1;
   };
   s.dropOne = s.pourOne;

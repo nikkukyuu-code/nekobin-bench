@@ -1,26 +1,26 @@
 // ねこ瓶ベンチ — 3D ねこ注ぎベンチマーク (three.js 描画 + 猫出しからの落下と水中の泳ぎを Web Worker で計算)
 import * as THREE from './vendor/three.module.min.js';
-import { catKind, catFace, catMotion, catPhase, catScale, OPEN_R, OPEN_Y, SKY_PAD, bucketYOf, worldDims, oceanSurface, SWIM_TYPES, swimTypeOf } from './physics-core.js?v=20261206234411';
-import { buildUnderwater } from './underwater.js?v=20261206234411';
-import { BUILD_TIME } from './version.js?v=20261206234411';
-import { kindInfo, makeFaceAtlas, makeCatGeometry, makeCatMaterial, FACES, MOTIONS, POSES, catPose } from './cats.js?v=20261206234411';
-import * as fx from './fx.js?v=20261206234411';
-import { detectDevice, isMobileLike } from './device.js?v=20261206234411';
-import * as rank from './rank.js?v=20261206234411';
-import { createPace, PACE_TARGET, PACE_FLOOR, INT_START } from './pace.js?v=20261206234411';
+import { catKind, catFace, catMotion, catPhase, catScale, OPEN_R, OPEN_Y, SKY_PAD, bucketYOf, worldDims, oceanSurface, SWIM_TYPES, swimTypeOf } from './physics-core.js?v=20261207000134';
+import { buildUnderwater } from './underwater.js?v=20261207000134';
+import { BUILD_TIME } from './version.js?v=20261207000134';
+import { kindInfo, makeFaceAtlas, makeCatGeometry, makeCatMaterial, FACES, MOTIONS, POSES, catPose } from './cats.js?v=20261207000134';
+import * as fx from './fx.js?v=20261207000134';
+import { detectDevice, isMobileLike } from './device.js?v=20261207000134';
+import * as rank from './rank.js?v=20261207000134';
+import { createPace, PACE_TARGET, PACE_FLOOR, INT_START } from './pace.js?v=20261207000134';
 
 const $ = (id) => document.getElementById(id);
 const RUN_SEC = 60;
 // ・ねこは猫出しの出口から一匹ずつ空中に出る。注ぐ速さ（匹/秒）は画面の描画FPS（約0.5秒で平滑）で調整する。
-// ・はじまりは最速（約8.3匹/秒＝120ミリ秒に1匹）。30fpsを実際に切ったときだけゆるめる。長いフレームは測らない。
+// ・はじまりは最速（約25匹/秒＝40ミリ秒に1匹）。40〜45fpsの余裕がなくなったら先にゆるめ、30fpsは切らない。長いフレームは測らない。
 // ・空中は以前の10倍の速さで落ち、水面でしぶきと泡を出してから、水中では普通に泳ぐ。
 // ・泳ぎ（魚のように進行方向へ向く・壁や仲間をよける・群れる・14タイプ）は別スレッドの Web Worker で固定 1/60 秒ステップ。
 // ・ねこは最後まで泳ぎ続ける（積もらない・止まらない）。数が増えるほど描画は重くなり、注げる数はFPSが決める。
 // ・スコア＝60秒（実時間）で注いだ総数。
 // ・魚は出さない。水槽や充填％はない。猫出しは水面の上の空中にあり、出口と水面のあいだにすきまがある。
 const MODES = {
-  mobile: { key: 'mobile', label: 'モバイル版', sub: 'ミニねこ・スマホ最適化', r: 0.3, dpr: 2, hi: 300 },
-  pc: { key: 'pc', label: 'PC版', sub: '超ミニねこ', r: 0.22, dpr: 1.5, hi: 500 },
+  mobile: { key: 'mobile', label: 'モバイル版', sub: 'ミニねこ・スマホ最適化', r: 0.3, dpr: 2, hi: 120, pixBudget: 2.2e6 },
+  pc: { key: 'pc', label: 'PC版', sub: '超ミニねこ', r: 0.22, dpr: 1, hi: 80, pixBudget: 1.4e6 },
 };
 const MILESTONES = [100, 500, 1000, 2000, 3000, 5000, 10000, 20000, 30000, 50000, 75000, 100000, 150000, 200000, 300000, 500000, 1000000, 2000000, 5000000, 10000000];
 
@@ -41,30 +41,19 @@ $('ver').textContent = 'β版 ' + fmt.format(new Date(BUILD_TIME)).replace('T', 
 
 /* ---------- three.js ---------- */
 const canvas = $('c');
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' });
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, powerPreference: 'high-performance' });
 renderer.setClearColor(0x87c6ef, 1);
 renderer.shadowMap.enabled = false; // 影の描画は毎フレームの追加パス。猫出しは空中・水底は遠いので、影なしにして軽くする
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(38, 1, 0.1, 200);
-scene.add(new THREE.HemisphereLight(0xfff3d8, 0x0a3a58, 1.2));
-const sun = new THREE.DirectionalLight(0xfff2cc, 1.3); sun.position.set(3, 22, 6);
-sun.castShadow = false; sun.shadow.mapSize.set(1024, 1024); sun.shadow.radius = 3.5; sun.shadow.bias = -0.0007;
-{ const sc = sun.shadow.camera; sc.near = 1; sc.far = 48; sc.left = sc.bottom = -14; sc.right = sc.top = 14; }
-scene.add(sun);
-const fillL = new THREE.DirectionalLight(0x66c8e8, 0.35); fillL.position.set(-6, 7, -3); scene.add(fillL);
-const rimL = new THREE.DirectionalLight(0x8fd4ff, 0.3); rimL.position.set(-3, 8, -8); scene.add(rimL);
-(function makeEnv() {
-  const c = document.createElement('canvas'); c.width = 512; c.height = 256; const g = c.getContext('2d');
-  const gr = g.createLinearGradient(0, 0, 0, 256);
-  gr.addColorStop(0, '#e8fbff'); gr.addColorStop(0.35, '#7ec8e8'); gr.addColorStop(0.7, '#1a6a96'); gr.addColorStop(1, '#07304a');
-  g.fillStyle = gr; g.fillRect(0, 0, 512, 256);
-  const tex = new THREE.CanvasTexture(c); tex.mapping = THREE.EquirectangularReflectionMapping; tex.colorSpace = THREE.SRGBColorSpace;
-  const pm = new THREE.PMREMGenerator(renderer); scene.environment = pm.fromEquirectangular(tex).texture; tex.dispose(); pm.dispose();
-})();
+scene.add(new THREE.HemisphereLight(0xfff3d8, 0x0a3a58, 1.45));
+const sun = new THREE.DirectionalLight(0xfff2cc, 1.55); sun.position.set(3, 22, 6);
+sun.castShadow = false; scene.add(sun);
+scene.environment = null;
 const faceTex = makeFaceAtlas();
 const catGeoHi = makeCatGeometry('hi'), catGeoLo = makeCatGeometry('lo');
 const catMat = makeCatMaterial(faceTex);
-// 高ポリ（約1万ポリゴン）は新しく注いだねこ M.hi 匹。それより古いねこは同じ形の軽量メッシュ。
+// 高ポリ（約1万ポリゴン）はカメラに近いねこ M.hi 匹。ほかは同じ形の軽量メッシュ。画面上の匹数には上限（liveCap）がある。
 
 /* ---------- world (rebuilt per mode) ---------- */
 let M = { ...MODES.mobile, ...worldDims(0.45) }, aq = null, sceneRoot, catsHi = null, catsLo = null, bucket, loCap = 0;
@@ -97,10 +86,10 @@ function buildWorld(mode, demo = false) {
   const ft = new THREE.CanvasTexture(fc); ft.colorSpace = THREE.SRGBColorSpace;
   const face = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 0.55), new THREE.MeshBasicMaterial({ map: ft, transparent: true })); face.position.set(0, 0.12, 1.19); face.rotation.x = -0.1; bucket.add(face);
   bucket.position.set(0, bucketYOf(H), 0); sceneRoot.add(bucket);
-  // cats（新しいねこ M.hi 匹は高ポリ、古いねこは軽量メッシュ。ねこの数に上限はない）
+  // cats（近いねこ M.hi 匹は高ポリ、ほかは軽量メッシュ。画面上の匹数は liveCap で抑える）
   if (catsHi) { catsHi.dispose(); catsHi = null; } if (catsLo) { catsLo.dispose(); catsLo = null; }
   if (snapPending) { postW({ t: 'buf', pose: snapPending.pose }, [snapPending.pose.buffer]); snapPending = null; }
-  loCap = 0; lookN = 0; shownN = 0; epoch++;
+  loCap = 0; lookN = 0; shownN = 0; epoch++; slotIdHi = new Int32Array(M.hi); slotIdLo = null;
   { const aH = makeAttrs(M.hi); catsHi = makeInst(catGeoHi, M.hi, aH); attrHi = aH; sceneRoot.add(catsHi); }
   ensureLo(1024);
   // 泳ぎ（Worker）をこのモードで作り直す
@@ -127,6 +116,7 @@ function ensureLo(n) {
     if (attrLo) for (const k of ['col1', 'col2', 'col3', 'params', 'shape', 'pose']) aL[k].array.set(attrLo[k].array.subarray(0, Math.min(loCap, c) * aL[k].itemSize));
     if (catsLo) { sceneRoot.remove(catsLo); catsLo.dispose(); }
     catsLo = makeInst(catGeoLo, c, aL); attrLo = aL; sceneRoot.add(catsLo);
+    const ids = new Int32Array(c); if (slotIdLo) ids.set(slotIdLo.subarray(0, Math.min(slotIdLo.length, c))); slotIdLo = ids;
     loCap = c;
     return true;
   } catch (e) { console.warn('instance buffer grow failed', loCap, e); return false; }
@@ -135,9 +125,16 @@ function updateWater(dt, now) { if (aq) aq.update(now, dt); }
 
 
 /* ---------- camera fit ---------- */
+let resScale = 1, lastResTune = 0, lastPr = 1;
 function resize() {
   const w = innerWidth, h = innerHeight;
-  renderer.setPixelRatio(Math.min(devicePixelRatio || 1, M.dpr));
+  const budget = M.pixBudget || 1.6e6;
+  let pr = Math.min(devicePixelRatio || 1, M.dpr) * resScale;
+  const pix = Math.max(1, w * h);
+  if (pix * pr * pr > budget) pr = Math.sqrt(budget / pix);
+  pr = Math.max(0.55, Math.min(M.dpr, pr));
+  lastPr = pr;
+  renderer.setPixelRatio(pr);
   renderer.setSize(w, h, false);
   camera.aspect = w / h;
   // 上に空と猫出し、その下に水面、さらに下に水中と水底が見えるように（縦長のスマホも横長のPCも）。
@@ -153,12 +150,13 @@ addEventListener('resize', resize);
 let state = 'title', runStart = 0, lastT = 0, autoPour = true, bucketX = 0, bucketTarget = 0, keyDir = 0, bucketVel = 0, bucketRot = 0, stepsPerSec = 0, totalSteps = 0, snapN = 0, catsPerSec = 0, rateWinT = 0, rateWinP = 0, lastPlop = 0, plopP = 0, workerDone = false;
 let inside = 0, poured = 0, runKinds = new Set(), nextMilestone = 0, prevBest = 0, bestBroken = false, token = null, fpsEma = 60;
 const pace = createPace();
+let paceHold = null;
 let physStepMs = 1, lastPaceSent = 0, lastPaceLog = 0, paceLog = [];
 let fpsSamples = 0, fpsSum = 0, deviceName = '判定中…', lastTick = 0, newKindToast = 0;
 detectDevice().then((d) => { deviceName = d; $('device-name').textContent = d; });
 
 /* ---------- physics worker ---------- */
-const worker = new Worker(new URL('./physics-worker.js?v=20261206234411', import.meta.url), { type: 'module' });
+const worker = new Worker(new URL('./physics-worker.js?v=20261207000134', import.meta.url), { type: 'module' });
 let physReady = false, physVersion = '';
 function postW(m, tr) { worker.postMessage(m, tr || []); }
 worker.onerror = (e) => { console.error('physics worker error', e.message || e); };
@@ -272,6 +270,7 @@ function applySnap(m) {
 }
 function writeWig(at, slot, pose, p) { at.setXYZ(slot, pose[p + 7], pose[p + 8], pose[p + 9]); }
 /** 描画の直前に1回だけ、最新の姿勢を GPU 用の配列に書く。見た目（色・顔など）は新しいねこの分だけ書く。 */
+let slotIdHi = null, slotIdLo = null, lodIdx = null, lodDist = null, lodArr = [];
 function consumeSnap() {
   const m = snapPending; if (!m) return; snapPending = null;
   const n = m.n, pose = m.pose, r = M.r * 1.08, HI = M.hi;
@@ -282,30 +281,36 @@ function consumeSnap() {
   for (let k = 0; k < n; k++) { const y = pose[k * 10 + 1]; if (y > waterY + 0.05) fallingNow.push(pose[k * 10], y, pose[k * 10 + 2]); }
 
   if (!catsHi) { postW({ t: 'buf', pose }, [pose.buffer]); return; }
-  ensureLo(n);
-  const from = lookN;
-  for (let k = from; k < n; k++) {
-    const id = k + 1;
-    writeLook(attrHi, k % HI, id, true);
-    writeLook(attrLo, k, id, true);
-  }
-  const loN = n > HI ? n - HI : 0, hiN = n - loN;
-  const arrH = catsHi.instanceMatrix.array, arrL = catsLo.instanceMatrix.array, wH = attrHi.wig, wL = attrLo.wig;
+  const ids = m.ids && m.ids.length >= n ? m.ids : null;
+  const idOf = (k) => (ids ? ids[k] : k + 1);
+  const hiN = Math.min(HI, n), loN = n - hiN;
+  ensureLo(Math.max(8, loN));
+  if (!lodIdx || lodIdx.length < n) { lodIdx = new Int32Array(Math.max(n, 256)); lodDist = new Float32Array(Math.max(n, 256)); }
+  const cx = camera.position.x, cy = camera.position.y, cz = camera.position.z;
   for (let k = 0; k < n; k++) {
-    const p = k * 10, sc = r * catScale(k + 1);
-    if (k >= loN) { const slot = k % HI; writeMatrix(arrH, slot, pose, p, sc); writeWig(wH, slot, pose, p); }
-    else { writeMatrix(arrL, k, pose, p, sc); writeWig(wL, k, pose, p); }
+    const p = k * 10, dx = pose[p] - cx, dy = pose[p + 1] - cy, dz = pose[p + 2] - cz;
+    lodDist[k] = dx * dx + dy * dy + dz * dz; lodIdx[k] = k;
+  }
+  lodArr.length = n;
+  for (let i = 0; i < n; i++) lodArr[i] = lodIdx[i];
+  lodArr.sort((a, b) => lodDist[a] - lodDist[b]);
+  const arrH = catsHi.instanceMatrix.array, arrL = catsLo.instanceMatrix.array, wH = attrHi.wig, wL = attrLo.wig;
+  lookHiDirty = false; lookLoDirty = false;
+  for (let s = 0; s < hiN; s++) {
+    const k = lodArr[s], id = idOf(k), p = k * 10, sc = r * catScale(id);
+    if (!slotIdHi || slotIdHi[s] !== id) { writeLook(attrHi, s, id, true); if (slotIdHi) slotIdHi[s] = id; lookHiDirty = true; }
+    writeMatrix(arrH, s, pose, p, sc); writeWig(wH, s, pose, p);
+  }
+  for (let s = 0; s < loN; s++) {
+    const k = lodArr[hiN + s], id = idOf(k), p = k * 10, sc = r * catScale(id);
+    if (!slotIdLo || slotIdLo[s] !== id) { writeLook(attrLo, s, id, true); if (slotIdLo) slotIdLo[s] = id; lookLoDirty = true; }
+    writeMatrix(arrL, s, pose, p, sc); writeWig(wL, s, pose, p);
   }
   catsHi.count = hiN; catsLo.count = loN; snapN = n; snapDirty = true;
-  if (n > from) {
-    lookDirty = true; lookFrom = from; lookTo = n;
-    // 入水のしぶきはスナップショットの splashes で出す（空中の出口では泡を出さない）
-  }
   lookN = n; shownN = n;
-  // バッファを Worker に返す（返したら次の姿勢が届く＝描画が計算を待たせることはない）
   postW({ t: 'buf', pose }, [pose.buffer]);
 }
-let lookDirty = false, lookFrom = 0, lookTo = 0;
+let lookDirty = false, lookFrom = 0, lookTo = 0, lookHiDirty = false, lookLoDirty = false;
 function flushOne(mesh, attrs, count) {
   if (!mesh || !count) { if (mesh) mesh.count = 0; return; }
   mesh.instanceMatrix.clearUpdateRanges(); mesh.instanceMatrix.addUpdateRange(0, count * 16); mesh.instanceMatrix.needsUpdate = true;
@@ -323,12 +328,10 @@ function flushInstances() {
     flushOne(catsHi, attrHi, catsHi.count);
     flushOne(catsLo, attrLo, catsLo ? catsLo.count : 0);
   }
-  if (lookDirty && catsHi) {
-    lookDirty = false;
-    const HI = M.hi, a = lookFrom, b = lookTo;
-    const ha = a % HI, hb = (b - 1) % HI + 1;
-    if (b - a >= HI || ha >= hb) flushLook(attrHi, 0, HI); else flushLook(attrHi, ha, hb);
-    flushLook(attrLo, a, b);
+  if ((lookHiDirty || lookLoDirty) && catsHi) {
+    if (lookHiDirty) flushLook(attrHi, 0, catsHi.count);
+    if (lookLoDirty && catsLo) flushLook(attrLo, 0, catsLo.count);
+    lookHiDirty = lookLoDirty = false;
   }
 }
 function clearCats() {
@@ -408,7 +411,7 @@ function startCountdown() {
   $('mode-badge').textContent = M.label;
   inside = 0; poured = 0; runKinds = new Set(); nextMilestone = 0; bestBroken = false; prevBest = bests[curMode] || 0; token = null;
   workerDone = false; plopP = 0; catsPerSec = 0; stepsPerSec = 0; totalSteps = 0; bucketX = bucketTarget = 0; bucketVel = 0; bucketRot = 0; fpsSum = 0; fpsSamples = 0;
-  pace.reset(); lastPaceSent = 0; lastPaceLog = 0; paceLog = []; physStepMs = 1; lastT = 0;
+  pace.reset(); paceHold = null; lastPaceSent = 0; lastPaceLog = 0; paceLog = []; physStepMs = 1; lastT = 0; resScale = 1;
   if (!autoPour) toggleAuto();
   updateHud(RUN_SEC);
   setBackVisible(true);
@@ -428,7 +431,7 @@ function startCountdown() {
       num.style.animation = '';
     }
     fx.beep(i === 3 ? 0 : 1);
-    if (i === 3) { fx.confetti(60, innerWidth / 2, innerHeight * 0.4); cdTimers.push(setTimeout(() => cd.classList.remove('show'), 600)); state = 'run'; runStart = performance.now(); lastT = runStart; pace.reset(); rateWinT = runStart; rateWinP = 0; postW({ t: 'start', auto: autoPour, interval: pace.interval }); fx.meow(); }
+    if (i === 3) { fx.confetti(24, innerWidth / 2, innerHeight * 0.4); cdTimers.push(setTimeout(() => cd.classList.remove('show'), 600)); state = 'run'; runStart = performance.now(); lastT = runStart; pace.reset(); rateWinT = runStart; rateWinP = 0; postW({ t: 'start', auto: autoPour, interval: pace.interval, liveCap: Math.round(pace.liveCap) }); fx.meow(); }
   }, i * 850)));
 }
 
@@ -448,7 +451,7 @@ function updateHud(left) {
   const fill = $('hud-fps-fill');
   if (fill) fill.style.width = Math.max(2, Math.min(100, fpsShow / 60 * 100)) + '%';
   const hint = $('hud-fps-hint');
-  if (hint) hint.textContent = pace.protect || fpsShow < PACE_TARGET ? '30fpsを守って調整中' : '30fpsキープ';
+  if (hint) hint.textContent = state === 'run' && (pace.protect || fpsShow < PACE_TARGET) ? '30fpsを守って調整中' : '30fpsキープ';
   $('hud-rate').textContent = Math.round(catsPerSec) + '匹/秒';
   if ($('hud-sps')) $('hud-sps').textContent = Math.round(stepsPerSec) + ' step/秒';
 }
@@ -485,10 +488,12 @@ function updatePourPace(now, dt, rawDt) {
   pace.update(dt, rawDt, state === 'run', (now - runStart) / 1000, stepsPerSec, physStepMs);
   fpsEma = pace.fpsEma;
   if (state !== 'run') return;
-  if (now - lastPaceSent > 80) { lastPaceSent = now; postW({ t: 'pace', interval: pace.interval }); }
+  const iv = paceHold ? paceHold.interval : pace.interval;
+  const cap = paceHold ? paceHold.liveCap : Math.round(pace.liveCap);
+  if (now - lastPaceSent > 80) { lastPaceSent = now; postW({ t: 'pace', interval: iv, liveCap: cap }); }
   if (now - lastPaceLog >= 500) {
     lastPaceLog = now;
-    paceLog.push({ t: Math.round((now - runStart) / 100) / 10, fps: Math.round(pace.fpsSmooth * 10) / 10, fpsInst: Math.round(pace.fpsInst * 10) / 10, low: Math.round(pace.fpsLow * 10) / 10, interval: Math.round(pace.interval), rate: Math.round(catsPerSec * 10) / 10, want: Math.round(pace.rate * 100) / 100, sps: Math.round(stepsPerSec * 10) / 10, stepMs: Math.round(physStepMs * 100) / 100, cats: snapN, poured, protect: pace.protect });
+    paceLog.push({ t: Math.round((now - runStart) / 100) / 10, fps: Math.round(pace.fpsSmooth * 10) / 10, fpsInst: Math.round(pace.fpsInst * 10) / 10, low: Math.round(pace.fpsLow * 10) / 10, interval: Math.round(pace.interval), rate: Math.round(catsPerSec * 10) / 10, want: Math.round(pace.rate * 100) / 100, sps: Math.round(stepsPerSec * 10) / 10, stepMs: Math.round(physStepMs * 100) / 100, cats: snapN, poured, protect: pace.protect, liveCap: Math.round(pace.liveCap), res: Math.round(lastPr * 100) / 100 });
   }
 }
 function loop(now) {
@@ -496,6 +501,15 @@ function loop(now) {
   const rawDtMs = lastT ? now - lastT : 16.7; lastT = now;
   const dt = Math.min(250, rawDtMs) / 1000;
   updatePourPace(now, dt, rawDtMs / 1000);
+  if (state === 'run' && now - runStart > 1500 && now - lastResTune > 800) {
+    lastResTune = now;
+    const f = pace.fpsSmooth;
+    let next = resScale;
+    if (f < 34 && resScale > 0.62) next = Math.max(0.62, resScale - 0.08);
+    else if (f < 40 && resScale > 0.75) next = Math.max(0.75, resScale - 0.05);
+    else if (f > 54 && resScale < 1) next = Math.min(1, resScale + 0.04);
+    if (Math.abs(next - resScale) > 0.02) { resScale = next; resize(); }
+  }
   // bucket: x follows input; tilt ∝ x (左=反時計回り / 右=時計回り), plus a little lean while moving
   keyDir = (keys.has('arrowright') || keys.has('d') ? 1 : 0) - (keys.has('arrowleft') || keys.has('a') ? 1 : 0);
   if (keyDir) bucketTarget = THREE.MathUtils.clamp(bucketTarget + keyDir * Math.max(6, M.bx * 2.4) * dt, -M.bx, M.bx);
@@ -578,4 +592,4 @@ rank.fetchMe().then((r) => { if (r && r.bests) { for (const m in r.bests) setBes
 /* ---------- boot: title shows a slow demo pour ---------- */
 buildWorld(curMode, true); refreshTitle(); show('screen-title');
 requestAnimationFrame(loop);
-window.__nb = { get state() { return state; }, get poured() { return poured; }, get cats() { return snapN; }, get hi() { return catsHi ? catsHi.count : 0; }, get lo() { return catsLo ? catsLo.count : 0; }, get rate() { return catsPerSec; }, get sps() { return stepsPerSec; }, get ticks() { return totalSteps; }, get waterY() { return waterY; }, perf, get bucketRot() { return bucketRot; }, get device() { return deviceName; }, get token() { return token; }, kindInfo, get camera() { return camera; }, hideWater() { if (aq) aq.hideWater(); }, get dims() { return { hx: M.hx, hz: M.hz, H: M.H, bx: M.bx, surface: oceanSurface(M.H), bucketY: bucketYOf(M.H), openY: bucketYOf(M.H) + OPEN_Y, hi: M.hi }; }, poseOf: catPose, poses: POSES, posePreview, get fps() { return pace.fpsSmooth; }, get fpsMin() { return pace.fpsMin; }, get interval() { return pace.interval; }, get protecting() { return pace.protect; }, get paceLog() { return paceLog; }, get longTasks() { return longTasks; }, swimTypes: SWIM_TYPES.map((t) => t.name), swimTypeOf, get catPose() { return snapPending; }, get falling() { return fallingNow; } };
+window.__nb = { get state() { return state; }, get poured() { return poured; }, get cats() { return snapN; }, get hi() { return catsHi ? catsHi.count : 0; }, get lo() { return catsLo ? catsLo.count : 0; }, get rate() { return catsPerSec; }, get sps() { return stepsPerSec; }, get ticks() { return totalSteps; }, get waterY() { return waterY; }, perf, get bucketRot() { return bucketRot; }, get device() { return deviceName; }, get token() { return token; }, kindInfo, get camera() { return camera; }, hideWater() { if (aq) aq.hideWater(); }, get dims() { return { hx: M.hx, hz: M.hz, H: M.H, bx: M.bx, surface: oceanSurface(M.H), bucketY: bucketYOf(M.H), openY: bucketYOf(M.H) + OPEN_Y, hi: M.hi }; }, poseOf: catPose, poses: POSES, posePreview, get fps() { return pace.fpsSmooth; }, get fpsMin() { return pace.fpsMin; }, get interval() { return pace.interval; }, get protecting() { return pace.protect; }, get paceLog() { return paceLog; }, get longTasks() { return longTasks; }, swimTypes: SWIM_TYPES.map((t) => t.name), swimTypeOf, get catPose() { return snapPending; }, get falling() { return fallingNow; }, get liveCap() { return pace.liveCap; }, get resScale() { return resScale; }, get pixelRatio() { return lastPr; }, poke(m) { postW(m); }, holdPace(interval, liveCap) { paceHold = { interval, liveCap }; postW({ t: 'pace', interval, liveCap }); }, releasePace() { paceHold = null; } };
