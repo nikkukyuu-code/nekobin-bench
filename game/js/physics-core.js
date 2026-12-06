@@ -11,6 +11,7 @@ export const FENCE_H = 2.8;    // 机の縁の囲いの高さ（この高さま�
 export const tableSize = (R) => ({ tw: R * 5.2, td: R * 4.4 });
 export const WATER_BASE = 0.54; // 最初の水位（お腹の丸い部分）。ねこが入ると変位で上がり、口まで来たら溢れる
 export const RIM_GAP = 0.12;    // 水位の上限（縁の少し下＝ここを超えた水分は机へ溢れる）
+export const CAT_DENSITY = 1.4; // 水に対するねこの比重（1.3〜1.5の中央）。水より明らかに重く、泳ぎながら沈む
 
 /** 金魚鉢の内側半径（高さ y）。お腹が丸く、口はフレア。 */
 export function bowlRadiusAt(y, R, H) {
@@ -160,7 +161,7 @@ export function createSim(RAPIER, opt) {
     const x = d / r;
     return 0.5 + 0.75 * x - 0.25 * x * x * x;
   };
-  /** 水位の更新＋水中のねこに浮力・抵抗・3Dの泳ぎの力（水面だけでなく鉢の中全体を自由に泳ぐ）。 */
+  /** 水位の更新＋水中のねこに浮力・抵抗・3Dの泳ぎの力。比重 CAT_DENSITY で沈みつつ泳ぐ。 */
   s.applyWater = () => {
     let wet = 0;
     for (let k = 0; k < n; k++) {
@@ -187,9 +188,9 @@ export function createSim(RAPIER, opt) {
       if (frac <= 0.02) { body.setLinearDamping(0.02); body.setAngularDamping(0.3); continue; }
       body.wakeUp();
       body.setLinearDamping(1.55); body.setAngularDamping(1.05);
-      const v = body.linvel(), dragK = 0.85 * frac;
-      // ほぼ中性浮力（完全に沈んでいれば自重と釣り合う）なので、水面に張り付かず水中も泳げる
-      let fx = -v.x * dragK, fy = -GRAVITY * 0.98 * frac - v.y * dragK, fz = -v.z * dragK;
+      const v = body.linvel(), mass = Math.max(body.mass(), 1e-6), dragK = 0.85 * frac * mass;
+      // 水より重い（浮力 = 質量×重力 / CAT_DENSITY）。泳ぎの力も質量に比例させ、正味の加速度は下向き。抵抗はそのまま。
+      let fx = -v.x * dragK, fy = -GRAVITY * mass * (1 / CAT_DENSITY) * frac - v.y * dragK, fz = -v.z * dragK;
       const id = ids[k], h = h32(id), style = h % 8, ph = ((h & 1023) / 1024) * 6.2832;
       const w1 = 0.7 + (h % 9) * 0.13, w2 = 1.1 + ((h >>> 4) % 11) * 0.11, amp = 10 + (h % 8);
       let sx = 0, sy = 0, sz = 0;
@@ -203,11 +204,11 @@ export function createSim(RAPIER, opt) {
       else { const pulse = Math.max(0, Math.sin(tt * w1 + ph)); const surge = pulse ** 4 * amp * 2; sx = Math.sin(ph) * surge; sz = Math.cos(ph) * surge; sy = (pulse - 0.35) * amp; }
       const pr = Math.hypot(p.x, p.z), wallR = Math.max(0.25, bowlRadiusAt(Math.max(0.05, p.y), R, H) - 0.05);
       if (pr > wallR * 0.7) { const nx = p.x / (pr || 1), nz = p.z / (pr || 1), push = (pr - wallR * 0.7) / (wallR * 0.3 + 0.01) * amp * 1.5; sx -= nx * push; sz -= nz * push; }
-      if (p.y < 0.4 + r) sy += amp * 0.5;
-      else sy -= 2.2; // 下向きの偏りで水中の下の方も使う
-      if (p.y > wy - r * 1.2 && style !== 7) sy -= amp * 1.6; // 水面に張り付かず、潜って水中を泳ぐ
-      if (style === 0 || style === 6) { const mid = 0.2 + (wy - 0.2) * 0.55; sy += (mid - p.y) * 2.4; }
-      body.addForce({ x: fx + sx * frac, y: fy + sy * frac, z: fz + sz * frac }, true);
+      // 泳ぎの上下は残すが、大きさは沈む力（自重−浮力）を上回らないようにする
+      sy *= 0.4;
+      if (p.y < 0.4 + r) sy += amp * 0.5; // 床にめり込まない程度にだけ上へ
+      if (p.y > wy - r * 1.2 && style !== 7) sy -= amp * 0.45;
+      body.addForce({ x: fx + sx * frac * mass, y: fy + sy * frac * mass, z: fz + sz * frac * mass }, true);
       s.swimN++;
     }
   };
@@ -231,7 +232,7 @@ export function createSim(RAPIER, opt) {
       // 机の上で止まったねこ、または水がいっぱいで詰まったねこだけ固定。まだ泳げる空間があるねこは固定しない。
       const onYard = !inn && t.y > 0.05 && Math.abs(t.x) < hw - r * 0.1 && Math.abs(t.z) < hd - r * 0.1;
       const fill = (s.inside * CAT_V) / Math.max(VRim, 1e-6);
-      const packedLow = inn && fill > 0.48 && t.y < s.waterY * 0.42;
+      const packedLow = inn && fill > 0.28 && t.y < Math.max(0.7, s.waterY * 0.38);
       const packedAll = inn && fill > 0.70 && t.y < s.waterY * 0.88;
       if (onYard || packedLow || packedAll) {
         const v = body.linvel(), w = body.angvel();

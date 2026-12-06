@@ -1,11 +1,11 @@
 // ねこ瓶ベンチ — 3D ねこ注ぎベンチマーク (three.js 描画 + Rapier 物理を Web Worker で全力実行)
 import * as THREE from './vendor/three.module.min.js';
-import { catKind, catFace, catMotion, catPhase, catScale, BUCKET_UP, OPEN_R, OPEN_Y, FENCE_H, tableSize, bowlRadiusAt, bowlVolumeTo, WATER_BASE, RIM_GAP } from './physics-core.js?v=20261206190702';
-import { BUILD_TIME } from './version.js?v=20261206190702';
-import { kindInfo, makeFaceAtlas, makeCatGeometry, makeCatMaterial, FACES, MOTIONS } from './cats.js?v=20261206190702';
-import * as fx from './fx.js?v=20261206190702';
-import { detectDevice, isMobileLike } from './device.js?v=20261206190702';
-import * as rank from './rank.js?v=20261206190702';
+import { catKind, catFace, catMotion, catPhase, catScale, BUCKET_UP, OPEN_R, OPEN_Y, FENCE_H, tableSize, bowlRadiusAt, bowlVolumeTo, WATER_BASE, RIM_GAP } from './physics-core.js?v=20261206192552';
+import { BUILD_TIME } from './version.js?v=20261206192552';
+import { kindInfo, makeFaceAtlas, makeCatGeometry, makeCatMaterial, FACES, MOTIONS } from './cats.js?v=20261206192552';
+import * as fx from './fx.js?v=20261206192552';
+import { detectDevice, isMobileLike } from './device.js?v=20261206192552';
+import * as rank from './rank.js?v=20261206192552';
 
 const $ = (id) => document.getElementById(id);
 const RUN_SEC = 60;
@@ -385,11 +385,12 @@ addEventListener('resize', resize);
 /* ---------- state ---------- */
 let state = 'title', runStart = 0, lastT = 0, autoPour = true, bucketX = 0, bucketTarget = 0, keyDir = 0, bucketVel = 0, bucketRot = 0, stepsPerSec = 0, totalSteps = 0, snapN = 0, catsPerSec = 0, rateWinT = 0, rateWinP = 0, lastPlop = 0, plopP = 0, workerDone = false;
 let inside = 0, poured = 0, runKinds = new Set(), nextMilestone = 0, prevBest = 0, bestBroken = false, token = null, fpsEma = 60;
+let lastSample = [];
 let fpsSamples = 0, fpsSum = 0, deviceName = '判定中…', lastTick = 0, newKindToast = 0;
 detectDevice().then((d) => { deviceName = d; $('device-name').textContent = d; });
 
 /* ---------- physics worker ---------- */
-const worker = new Worker(new URL('./physics-worker.js?v=20261206190702', import.meta.url), { type: 'module' });
+const worker = new Worker(new URL('./physics-worker.js?v=20261206192552', import.meta.url), { type: 'module' });
 let physReady = false, physVersion = '';
 function postW(m, tr) { worker.postMessage(m, tr || []); }
 worker.onerror = (e) => { console.error('physics worker error', e.message || e); };
@@ -444,6 +445,8 @@ function nthD2(d2, ix, n, k) {
 function applySnap(m) {
   const _t0 = performance.now();
   const n = m.n, pose = m.pose, ids = m.ids;
+  lastSample = [];
+  for (let i = 0; i < Math.min(n, 16); i++) lastSample.push({ x: pose[i * 7], y: pose[i * 7 + 1], z: pose[i * 7 + 2] });
   if (m.mode === 'run' || state === 'run') { poured = m.poured; }
   inside = m.inside; totalSteps = m.steps; stepsPerSec = m.sps;
   if (m.waterY != null) waterY = m.waterY; if (m.swimN != null) snapSwim = m.swimN;
@@ -677,4 +680,4 @@ rank.fetchMe().then((r) => { if (r && r.bests) { for (const m in r.bests) setBes
 /* ---------- boot: title shows a slow demo pour ---------- */
 buildWorld(curMode, true); refreshTitle(); show('screen-title');
 requestAnimationFrame(loop);
-window.__nb = { get state() { return state; }, get inside() { return inside; }, get poured() { return poured; }, get cats() { return snapN; }, get hi() { return catsHi ? catsHi.count : 0; }, get lo() { return catsLo ? catsLo.count : 0; }, get rate() { return catsPerSec; }, get sps() { return stepsPerSec; }, get ticks() { return totalSteps; }, get phys() { return physVersion; }, get waterY() { return waterY; }, get swim() { return snapSwim; }, perf, get bucketRot() { return bucketRot; }, get device() { return deviceName; }, get token() { return token; }, kindInfo };
+window.__nb = { get state() { return state; }, get inside() { return inside; }, get poured() { return poured; }, get cats() { return snapN; }, get hi() { return catsHi ? catsHi.count : 0; }, get lo() { return catsLo ? catsLo.count : 0; }, get rate() { return catsPerSec; }, get sps() { return stepsPerSec; }, get ticks() { return totalSteps; }, get phys() { return physVersion; }, get waterY() { return waterY; }, get swim() { return snapSwim; }, perf, get bucketRot() { return bucketRot; }, get device() { return deviceName; }, get token() { return token; }, kindInfo , get camera() { return camera; }, get sample() { return lastSample; }, hideWater() { if (waterBody) waterBody.visible = false; if (waterSurf) waterSurf.visible = false; if (bubbles) bubbles.visible = false; for (const r of splashPool) r.visible = false; } };

@@ -149,45 +149,108 @@ function merge(list) {
   return g;
 }
 function bendTail(g, amount) {
-  const pos = g.attributes.position, h = g.parameters?.height || 0.8;
+  const pos = g.attributes.position, h = g.parameters?.height || 0.9;
   for (let i = 0; i < pos.count; i++) {
-    const y = pos.getY(i), t = (y + h * 0.5) / h;
-    pos.setZ(i, pos.getZ(i) - amount * t * t);
+    const y = pos.getY(i), t = Math.max(0, Math.min(1, (y + h * 0.5) / h)), t2 = t * t;
+    pos.setZ(i, pos.getZ(i) - amount * t2);
+    pos.setX(i, pos.getX(i) + amount * 0.22 * t2 * t);
   }
   g.computeVertexNormals();
   return g;
 }
-/** hi = なめらかな高ポリ、lo = 数が増えたとき用の軽量版。見た目の比率は同じ。 */
+function sculptPear(g) {
+  const pos = g.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    let x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+    const ny = (y + 0.28) / 0.55;
+    const w = 1 + 0.14 * Math.max(0, -ny) + 0.04 * Math.exp(-ny * ny * 3);
+    pos.setXYZ(i, x * w, y, z * w);
+  }
+  g.computeVertexNormals();
+  return g;
+}
+function sculptHead(g) {
+  const pos = g.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    let x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+    const fx = x, fy = y - 0.18, fz = z - 0.06;
+    const face = Math.exp(-(fx * fx * 5 + fy * fy * 5.5)) * Math.max(0, fz);
+    z -= face * 0.035;
+    const brow = Math.exp(-(fx * fx * 9 + (fy - 0.18) * (fy - 0.18) * 22)) * Math.max(0, fz);
+    y += brow * 0.028; z += brow * 0.016;
+    const cheek = Math.exp(-((Math.abs(fx) - 0.32) * (Math.abs(fx) - 0.32) * 18 + (fy + 0.06) * (fy + 0.06) * 14 + (fz - 0.15) * (fz - 0.15) * 8));
+    x += Math.sign(x || 1) * cheek * 0.03;
+    z += cheek * 0.02;
+    pos.setXYZ(i, x, y, z);
+  }
+  g.computeVertexNormals();
+  return g;
+}
+function sculptEar(g, side, inner) {
+  const pos = g.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    let x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+    if (z < 0) z *= inner ? 0.35 : 0.42;
+    if (y < 0) { const k = Math.max(0.25, 1 + y * 0.85); x *= k; z *= k; }
+    if (y > 0) { const k = 1 - y * 0.18; x *= k; z *= k * 0.9; }
+    pos.setXYZ(i, x, y, z);
+  }
+  g.computeVertexNormals();
+  g.scale(inner ? 0.72 : 1, inner ? 0.85 : 1, inner ? 0.55 : 0.78);
+  g.rotateZ(-side * 0.38);
+  g.rotateX(-0.12);
+  g.translate(side * 0.36, inner ? 0.74 : 0.80, inner ? 0.07 : 0.02);
+  return g;
+}
+function curveFace(g) {
+  const pos = g.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), y = pos.getY(i);
+    pos.setZ(i, 0.055 - (x * x + y * y) * 0.14);
+  }
+  g.computeVertexNormals();
+  return g;
+}
+/** hi ≈ 10,000 三角の高詳細、lo = 数が増えたとき用の軽量版（形は同じでセグメントを落とす）。 */
 export function makeCatGeometry(lod = 'hi') {
   const hi = lod !== 'lo';
-  const sw = hi ? 24 : 10, sh = hi ? 16 : 7, ew = hi ? 12 : 5, tw = hi ? 10 : 5, th = hi ? 8 : 3, pw = hi ? 12 : 6, ph = hi ? 8 : 4;
+  const B = hi
+    ? { bw: 30, bh: 22, hw: 36, hh: 30, cw: 14, ch: 10, mw: 18, mh: 12, ew: 14, eh: 12, iew: 10, ieh: 8, tw: 12, th: 14, tp: [12, 10], lw: 10, lh: 6, pw: 14, ph: 10, bean: [8, 6], face: 10, colT: 10, colR: 28, accW: 12, accH: 8, hat: 16, crown: 14 }
+    : { bw: 16, bh: 12, hw: 18, hh: 14, cw: 10, ch: 8, mw: 12, mh: 8, ew: 10, eh: 8, iew: 8, ieh: 6, tw: 8, th: 8, tp: [8, 6], lw: 8, lh: 4, pw: 10, ph: 8, bean: [6, 4], face: 4, colT: 6, colR: 16, accW: 8, accH: 6, hat: 10, crown: 8 };
   const L = [];
   const add = (geo, id, f) => { if (f) f(geo); L.push([geo, id]); };
-  add(new THREE.SphereGeometry(0.6, sw, sh), 0, (g) => g.scale(1, 0.82, 0.95).translate(0, -0.36, -0.02));
-  add(new THREE.SphereGeometry(0.6, hi ? 28 : 12, hi ? 20 : 8), 1, (g) => g.scale(1.08, 0.95, 1).translate(0, 0.2, 0.04));
-  // まるい耳（外側＋内側のピンク）
+  add(new THREE.SphereGeometry(0.6, B.bw, B.bh), 0, (g) => { g.scale(1.0, 0.86, 0.96).translate(0, -0.28, -0.02); sculptPear(g); });
+  add(new THREE.SphereGeometry(0.6, B.hw, B.hh), 1, (g) => { g.scale(1.06, 0.98, 1.02).translate(0, 0.22, 0.05); sculptHead(g); });
+  // 頬
+  for (const s of [-1, 1]) add(new THREE.SphereGeometry(0.22, B.cw, B.ch), 1, (g) => g.scale(0.95, 0.78, 0.82).translate(s * 0.38, 0.10, 0.30));
+  // マズル
+  add(new THREE.SphereGeometry(0.26, B.mw, B.mh), 1, (g) => g.scale(1.12, 0.72, 1.08).translate(0, 0.05, 0.46));
+  // まるい耳（外側＋内側）
   for (const s of [-1, 1]) {
-    add(new THREE.ConeGeometry(0.2, 0.36, ew), 2, (g) => g.scale(1, 1, 0.72).rotateZ(-s * 0.35).translate(s * 0.36, 0.78, 0.0));
-    add(new THREE.ConeGeometry(0.11, 0.22, Math.max(5, ew - 2)), 2, (g) => g.scale(1, 1, 0.55).rotateZ(-s * 0.35).translate(s * 0.36, 0.72, 0.06));
+    add(new THREE.SphereGeometry(0.20, B.ew, B.eh), 2, (g) => sculptEar(g, s, false));
+    add(new THREE.SphereGeometry(0.12, B.iew, B.ieh), 2, (g) => sculptEar(g, s, true));
   }
-  add(bendTail(new THREE.CylinderGeometry(0.055, 0.11, 0.8, tw, th), 0.42), 3, (g) => g.translate(0, 0.4, 0).rotateX(-0.55).translate(0, -0.5, -0.5));
-  add(new THREE.SphereGeometry(0.09, pw, ph), 3, (g) => g.translate(0, -0.42, -1.02)); // しっぽの先
-  for (const [x, z] of [[-0.3, 0.32], [0.3, 0.32], [-0.33, -0.22], [0.33, -0.22]]) {
-    add(new THREE.SphereGeometry(0.15, pw, ph), 4, (g) => g.scale(1, 0.72, 1.15).translate(x, -0.78, z));
-    if (hi) {
-      for (const [dx, dz] of [[-0.07, 0.08], [0.0, 0.11], [0.07, 0.08]]) {
-        add(new THREE.SphereGeometry(0.045, 8, 6), 4, (g) => g.scale(1, 0.7, 1).translate(x + dx, -0.82, z + dz));
-      }
+  add(bendTail(new THREE.CylinderGeometry(0.045, 0.115, 0.95, B.tw, B.th), 0.52), 3, (g) => g.translate(0, 0.475, 0).rotateX(-0.58).translate(0, -0.48, -0.48));
+  add(new THREE.SphereGeometry(0.10, B.tp[0], B.tp[1]), 3, (g) => g.translate(0.08, -0.38, -1.14));
+  const paws = [[-0.28, 0.34], [0.28, 0.34], [-0.32, -0.24], [0.32, -0.24]];
+  for (const [x, z] of paws) {
+    const lean = z > 0 ? 0.12 : -0.08;
+    add(new THREE.CylinderGeometry(0.065, 0.10, 0.24, B.lw, B.lh), 4, (g) => g.rotateX(lean).translate(x, -0.70, z));
+    add(new THREE.SphereGeometry(0.145, B.pw, B.ph), 4, (g) => g.scale(1.05, 0.68, 1.18).translate(x, -0.88, z + (z > 0 ? 0.04 : -0.02)));
+    const beans = [[-0.055, 0.07], [0.0, 0.10], [0.055, 0.07], [0.0, -0.02]];
+    for (let b = 0; b < beans.length; b++) {
+      const [dx, dz] = beans[b], pr = b === 3 ? 0.055 : 0.038;
+      add(new THREE.SphereGeometry(pr, B.bean[0], B.bean[1]), 4, (g) => g.scale(1, 0.55, 1).translate(x + dx, -0.95, z + dz + (z > 0 ? 0.04 : -0.02)));
     }
   }
-  add(new THREE.PlaneGeometry(0.98, 0.98), 5, (g) => g.translate(0, 0.17, 0.66));
-  add(new THREE.TorusGeometry(0.47, 0.065, hi ? 10 : 4, hi ? 24 : 12), 6, (g) => g.rotateX(Math.PI / 2).translate(0, -0.2, 0.0));
-  add(new THREE.SphereGeometry(0.09, hi ? 12 : 6, hi ? 8 : 4), 7, (g) => g.translate(0, -0.3, 0.5));
-  for (const s of [-1, 1]) add(new THREE.SphereGeometry(0.13, hi ? 12 : 6, hi ? 8 : 4), 8, (g) => g.scale(1.2, 0.75, 0.5).translate(s * 0.14 + 0.32, 0.68, 0.2));
-  add(new THREE.ConeGeometry(0.28, 0.55, hi ? 16 : 8), 9, (g) => g.rotateZ(0.2).translate(-0.06, 0.98, 0.02));
-  add(new THREE.CylinderGeometry(0.27, 0.22, 0.2, hi ? 16 : 8, 1, true), 10, (g) => g.translate(0, 0.84, 0.02));
+  add(curveFace(new THREE.PlaneGeometry(0.80, 0.78, B.face, B.face)), 5, (g) => g.translate(0, 0.16, 0.74));
+  add(new THREE.TorusGeometry(0.47, 0.065, B.colT, B.colR), 6, (g) => g.rotateX(Math.PI / 2).translate(0, -0.16, 0.02));
+  add(new THREE.SphereGeometry(0.09, B.accW, B.accH), 7, (g) => g.translate(0, -0.28, 0.52));
+  for (const s of [-1, 1]) add(new THREE.SphereGeometry(0.13, B.accW, B.accH), 8, (g) => g.scale(1.2, 0.75, 0.5).translate(s * 0.14 + 0.32, 0.68, 0.2));
+  add(new THREE.ConeGeometry(0.28, 0.55, B.hat, hi ? 4 : 1), 9, (g) => g.rotateZ(0.2).translate(-0.06, 0.98, 0.02));
+  add(new THREE.CylinderGeometry(0.27, 0.22, 0.2, B.crown, 1, true), 10, (g) => g.translate(0, 0.84, 0.02));
   const geo = merge(L);
-  geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1.25);
+  geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1.35);
   return geo;
 }
 
@@ -309,11 +372,11 @@ void main(){
     else if (pat == 8) { if (paw || (tail && p.y > -0.05) || (p.z > 0.4 && p.y < -0.2 && p.y > -0.55)) col = W; }
     else if (pat == 9) { if ((head && p.z > 0.0 && p.y < 0.36 - abs(p.x) * 1.1) || (!head && p.y < -0.3 && !tail) || paw) col = W; }
     if (ear) {
-      float inner = smoothstep(0.16, 0.02, length(vec2(abs(p.x) - 0.36, p.y - 0.70))) * smoothstep(-0.02, 0.08, p.z);
+      float inner = smoothstep(0.18, 0.03, length(vec2(abs(p.x) - 0.36, p.y - 0.76))) * smoothstep(-0.02, 0.10, p.z);
       col = mix(col, vec3(1.0, 0.72, 0.78), inner * 0.9);
     }
     if (paw) {
-      float pad = smoothstep(0.12, 0.02, length(vec2(p.x - sign(p.x) * 0.3, p.z))) * smoothstep(-0.7, -0.85, p.y);
+      float pad = smoothstep(0.14, 0.02, length(vec2(p.x - sign(p.x) * 0.3, p.z))) * smoothstep(-0.78, -0.96, p.y);
       col = mix(col, vec3(1.0, 0.72, 0.78), pad * 0.55);
     }
   } else if (part == 7 || part == 10) { col = vec3(1.0, 0.82, 0.25); }
