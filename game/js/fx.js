@@ -42,12 +42,14 @@ export function confetti(n = 80, x = innerWidth / 2, y = innerHeight * 0.3, spre
   }
   start();
 }
+let fxTimers = [];
+export function clearFx() { for (const id of fxTimers) clearTimeout(id); fxTimers = []; parts = []; if (g) g.clearRect(0, 0, innerWidth, innerHeight); running = false; }
 export function fireworks(bursts = 4) {
-  for (let b = 0; b < bursts; b++) setTimeout(() => {
+  for (let b = 0; b < bursts; b++) fxTimers.push(setTimeout(() => {
     const x = innerWidth * (0.2 + Math.random() * 0.6), y = innerHeight * (0.15 + Math.random() * 0.3), c = COLS[(Math.random() * COLS.length) | 0];
     for (let i = 0; i < 46 && parts.length < MAX; i++) { const a = (i / 46) * Math.PI * 2, s = 4 + Math.random() * 2.5; parts.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, r: 0, vr: 0, w: 3, h: 3, c, life: 1, star: true }); }
     tone(200 + Math.random() * 120, 0.35, { type: 'sawtooth', vol: 0.05, slide: 0.4 });
-  }, b * 260);
+  }, b * 260));
 }
 function start() { if (!running) { running = true; requestAnimationFrame(step); } }
 function step() {

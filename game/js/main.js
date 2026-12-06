@@ -1,18 +1,18 @@
 // ねこ瓶ベンチ — 3D ねこ注ぎベンチマーク (three.js 描画 + 猫出しからの落下と水中の泳ぎを Web Worker で計算)
 import * as THREE from './vendor/three.module.min.js';
-import { catKind, catFace, catMotion, catPhase, catScale, OPEN_R, OPEN_Y, SKY_PAD, bucketYOf, worldDims, oceanSurface, SWIM_TYPES, swimTypeOf } from './physics-core.js?v=20261206233324';
-import { buildUnderwater } from './underwater.js?v=20261206233324';
-import { BUILD_TIME } from './version.js?v=20261206233324';
-import { kindInfo, makeFaceAtlas, makeCatGeometry, makeCatMaterial, FACES, MOTIONS, POSES, catPose } from './cats.js?v=20261206233324';
-import * as fx from './fx.js?v=20261206233324';
-import { detectDevice, isMobileLike } from './device.js?v=20261206233324';
-import * as rank from './rank.js?v=20261206233324';
-import { createPace, PACE_TARGET, PACE_FLOOR, INT_START } from './pace.js?v=20261206233324';
+import { catKind, catFace, catMotion, catPhase, catScale, OPEN_R, OPEN_Y, SKY_PAD, bucketYOf, worldDims, oceanSurface, SWIM_TYPES, swimTypeOf } from './physics-core.js?v=20261206234411';
+import { buildUnderwater } from './underwater.js?v=20261206234411';
+import { BUILD_TIME } from './version.js?v=20261206234411';
+import { kindInfo, makeFaceAtlas, makeCatGeometry, makeCatMaterial, FACES, MOTIONS, POSES, catPose } from './cats.js?v=20261206234411';
+import * as fx from './fx.js?v=20261206234411';
+import { detectDevice, isMobileLike } from './device.js?v=20261206234411';
+import * as rank from './rank.js?v=20261206234411';
+import { createPace, PACE_TARGET, PACE_FLOOR, INT_START } from './pace.js?v=20261206234411';
 
 const $ = (id) => document.getElementById(id);
 const RUN_SEC = 60;
 // ・ねこは猫出しの出口から一匹ずつ空中に出る。注ぐ速さ（匹/秒）は画面の描画FPS（約0.5秒で平滑）で調整する。
-// ・30fps を切りそうなら注ぐ速さをゆるめ、余裕があれば少しずつ速くする（上限は約8匹/秒。ゆったり出る）。
+// ・はじまりは最速（約8.3匹/秒＝120ミリ秒に1匹）。30fpsを実際に切ったときだけゆるめる。長いフレームは測らない。
 // ・空中は以前の10倍の速さで落ち、水面でしぶきと泡を出してから、水中では普通に泳ぐ。
 // ・泳ぎ（魚のように進行方向へ向く・壁や仲間をよける・群れる・14タイプ）は別スレッドの Web Worker で固定 1/60 秒ステップ。
 // ・ねこは最後まで泳ぎ続ける（積もらない・止まらない）。数が増えるほど描画は重くなり、注げる数はFPSが決める。
@@ -158,7 +158,7 @@ let fpsSamples = 0, fpsSum = 0, deviceName = '判定中…', lastTick = 0, newKi
 detectDevice().then((d) => { deviceName = d; $('device-name').textContent = d; });
 
 /* ---------- physics worker ---------- */
-const worker = new Worker(new URL('./physics-worker.js?v=20261206233324', import.meta.url), { type: 'module' });
+const worker = new Worker(new URL('./physics-worker.js?v=20261206234411', import.meta.url), { type: 'module' });
 let physReady = false, physVersion = '';
 function postW(m, tr) { worker.postMessage(m, tr || []); }
 worker.onerror = (e) => { console.error('physics worker error', e.message || e); };
@@ -363,7 +363,8 @@ for (const m of ['mobile', 'pc']) $('card-' + m).addEventListener('click', () =>
 $('btn-start').addEventListener('click', () => { fx.unlockAudio(); startCountdown(); });
 $('btn-again').addEventListener('click', () => { fx.unlockAudio(); startCountdown(); });
 $('btn-result-title').addEventListener('click', toTitle);
-$('btn-mode').addEventListener('click', () => { if (state === 'run' || state === 'count') { if (!confirm('プレイを中断してモード選択に戻りますか？（記録は残りません）')) return; } toTitle(); });
+$('btn-back').addEventListener('click', abortToTitle);
+$('btn-mode').addEventListener('click', () => { if (state === 'run' || state === 'count') abortToTitle(); else toTitle(); });
 function toggleAuto() { autoPour = !autoPour; postW({ t: 'auto', on: autoPour }); $('btn-auto').textContent = '自動注ぎ ' + (autoPour ? 'ON' : 'OFF'); $('btn-auto').classList.toggle('off', !autoPour); }
 $('btn-auto').addEventListener('click', toggleAuto);
 fx.setSound(lsGet(K_SOUND) !== 'off');
@@ -372,7 +373,24 @@ $('btn-sound').addEventListener('click', () => { fx.unlockAudio(); fx.setSound(!
 refreshSound();
 fx.initFx($('fx'));
 
-function toTitle() { state = 'title'; saveDex(); clearCats(); buildWorld(curMode, true); refreshTitle(); show('screen-title'); document.body.classList.remove('playing'); }
+let cdTimers = [];
+function clearCountdown() {
+  for (const id of cdTimers) clearTimeout(id); cdTimers = [];
+  const cd = $('countdown'); if (cd) { cd.classList.remove('show'); }
+}
+function setBackVisible(v) { const b = $('btn-back'); if (b) b.hidden = !v; }
+function toTitle() {
+  clearCountdown(); setBackVisible(false); token = null; workerDone = false;
+  postW({ t: 'stop', demo: true });
+  fx.clearFx(); const bn = $('banners'); if (bn) bn.innerHTML = '';
+  $('result').classList.remove('show');
+  state = 'title'; saveDex(); clearCats(); lastT = 0; pace.reset();
+  buildWorld(curMode, true); refreshTitle(); show('screen-title'); document.body.classList.remove('playing');
+}
+function abortToTitle() {
+  if (state !== 'count' && state !== 'run') return;
+  toTitle();
+}
 let banner = null;
 function popBanner(text, cls = '', ms = 1600) {
   const el = document.createElement('div'); el.className = 'banner ' + cls; el.textContent = text; $('banners').appendChild(el);
@@ -390,14 +408,16 @@ function startCountdown() {
   $('mode-badge').textContent = M.label;
   inside = 0; poured = 0; runKinds = new Set(); nextMilestone = 0; bestBroken = false; prevBest = bests[curMode] || 0; token = null;
   workerDone = false; plopP = 0; catsPerSec = 0; stepsPerSec = 0; totalSteps = 0; bucketX = bucketTarget = 0; bucketVel = 0; bucketRot = 0; fpsSum = 0; fpsSamples = 0;
-  pace.reset(); lastPaceSent = 0; lastPaceLog = 0; paceLog = []; physStepMs = 1;
+  pace.reset(); lastPaceSent = 0; lastPaceLog = 0; paceLog = []; physStepMs = 1; lastT = 0;
   if (!autoPour) toggleAuto();
   updateHud(RUN_SEC);
-  rank.startRun(curMode).then((r) => { if (r && r.ok) token = r.token; else token = null; });
+  setBackVisible(true);
+  rank.startRun(curMode).then((r) => { if (r && r.ok && (state === 'count' || state === 'run')) token = r.token; else if (state === 'title') token = null; });
+  clearCountdown();
   const cd = $('countdown'); cd.classList.add('show');
   cd.innerHTML = '<div class="cd-wrap"><span class="cd-num">3</span><span class="cd-hint">30fpsを守って、一匹ずつ注ぐよ</span></div>';
   const seq = ['3', '2', '1', 'START!'];
-  seq.forEach((s, i) => setTimeout(() => {
+  seq.forEach((s, i) => cdTimers.push(setTimeout(() => {
     if (state !== 'count') return;
     const num = cd.querySelector('.cd-num');
     if (num) {
@@ -408,8 +428,8 @@ function startCountdown() {
       num.style.animation = '';
     }
     fx.beep(i === 3 ? 0 : 1);
-    if (i === 3) { fx.confetti(60, innerWidth / 2, innerHeight * 0.4); setTimeout(() => cd.classList.remove('show'), 600); state = 'run'; runStart = performance.now(); rateWinT = runStart; rateWinP = 0; postW({ t: 'start', auto: autoPour, interval: pace.interval }); fx.meow(); }
-  }, i * 850));
+    if (i === 3) { fx.confetti(60, innerWidth / 2, innerHeight * 0.4); cdTimers.push(setTimeout(() => cd.classList.remove('show'), 600)); state = 'run'; runStart = performance.now(); lastT = runStart; pace.reset(); rateWinT = runStart; rateWinP = 0; postW({ t: 'start', auto: autoPour, interval: pace.interval }); fx.meow(); }
+  }, i * 850)));
 }
 
 function updateHud(left) {
@@ -435,6 +455,7 @@ function updateHud(left) {
 
 async function finishRun() {
   state = 'result';
+  setBackVisible(false); clearCountdown();
   const elapsed = Math.max(0.001, (performance.now() - runStart) / 1000);
   const score = poured, kinds = runKinds.size, avgFps = fpsSamples ? Math.round(fpsSamples / elapsed) : 0;
   const minFps = pace.fpsMin < 99 ? Math.round(pace.fpsMin) : avgFps;
