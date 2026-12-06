@@ -64,8 +64,11 @@ export async function fetchMe() {
   return r.ok ? r : null;
 }
 export async function startRun(mode) {
+  try { if (window.__nkVisitStart) window.__nkVisitStart(mode); } catch (_) {}
   const en = await ensurePlayer(); if (!en.ok) return en;
-  return api('/run/start', { body: { id: en.id, secret: en.secret, mode } });
+  let sid = '';
+  try { sid = localStorage.getItem('nekobin-visit-sid') || ''; } catch (_) {}
+  return api('/run/start', { body: { id: en.id, secret: en.secret, mode, sid } });
 }
 function pending() { try { return JSON.parse(lsGet(K_PENDING) || '[]'); } catch (_) { return []; } }
 function savePending(a) { lsSet(K_PENDING, JSON.stringify(a.slice(-5))); }

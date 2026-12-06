@@ -12,3 +12,22 @@ CREATE INDEX IF NOT EXISTS neko_bench_scores_day ON neko_bench_scores(mode, day,
 CREATE INDEX IF NOT EXISTS neko_bench_scores_player ON neko_bench_scores(player_id, created_at);
 CREATE TABLE IF NOT EXISTS neko_bench_bests (player_id TEXT NOT NULL, mode TEXT NOT NULL, score INTEGER NOT NULL, kinds INTEGER NOT NULL, fps INTEGER NOT NULL, device TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (player_id, mode));
 CREATE INDEX IF NOT EXISTS neko_bench_bests_board ON neko_bench_bests(mode, score, at);
+-- Additive only. Same names on stb-ranking-test then stb-ranking (prod).
+CREATE TABLE IF NOT EXISTS neko_bench_visits (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  ts INTEGER NOT NULL,
+  sid TEXT NOT NULL,
+  ev TEXT NOT NULL,
+  page TEXT NOT NULL,
+  mode TEXT,
+  device TEXT,
+  os TEXT,
+  browser TEXT,
+  ref TEXT,
+  country TEXT,
+  player_id TEXT,
+  wd INTEGER DEFAULT 0,
+  bot INTEGER DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS neko_bench_visits_ts ON neko_bench_visits(ts);
+CREATE INDEX IF NOT EXISTS neko_bench_visits_sid ON neko_bench_visits(sid, ts);

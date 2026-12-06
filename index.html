@@ -5,7 +5,7 @@
 <!--nk-autoupdate--><script>
 /* 自動更新: 新しい版が公開されたら、安全なとき（タイトル画面など・試合中でない）だけ自動で読み込み直す。記録(localStorage)には触れない。 */
 (function () {
-  var PAGE_LABEL = '2026-12-07 04:12:25';
+  var PAGE_LABEL = '2026-12-07 04:15:11';
   var URL = '/nekobin-bench/version.json', KEY = 'nkReloadFor:nekobin-bench-top', EVERY = 0;
   function safe() { try { return !!(true); } catch (e) { return false; } }
   var busy = false;
@@ -57,11 +57,62 @@
     footer { margin: 28px 0 0; padding-top: 16px; text-align: center; font-size: 13px; color: #8a4a1a; }
     footer a { color: #8a4a1a; font-weight: 800; }
   </style>
+<script>
+/* 訪問ログ: 説明ページ/ゲームの読み込みと計測開始。端末ごとの乱数ID・粗いOS/ブラウザ・参照元のみ。IPや個人情報は送らない。失敗しても何もしない。 */
+(function () {
+  try {
+    var EP = (/^(localhost|127\.0\.0\.1)$/.test(location.hostname)
+      ? 'https://neko-bench-ranking-test.nikkukyuu.workers.dev'
+      : 'https://neko-bench-ranking.nikkukyuu.workers.dev') + '/visit';
+    var PAGE = 'explain';
+    var sid = '';
+    try { sid = localStorage.getItem('nekobin-visit-sid') || ''; } catch (e) {}
+    if (!/^[a-z0-9]{8,32}$/.test(sid)) {
+      sid = (Math.random().toString(36).slice(2) + Date.now().toString(36) + Math.random().toString(36).slice(2)).replace(/[^a-z0-9]/g, '').slice(0, 24);
+      try { localStorage.setItem('nekobin-visit-sid', sid); } catch (e) {}
+    }
+    function pid() {
+      try {
+        var v = localStorage.getItem('nekobin-rank-id') || localStorage.getItem('nekobin-rank-id-bak') || '';
+        return /^n[a-f0-9]{24}$/.test(v) ? v : '';
+      } catch (e) { return ''; }
+    }
+    function send(o) {
+      try {
+        o.sid = sid; o.p = PAGE;
+        var id = pid(); if (id) o.id = id;
+        var b = JSON.stringify(o);
+        if (navigator.sendBeacon && navigator.sendBeacon(EP, new Blob([b], { type: 'text/plain' }))) return;
+        fetch(EP, { method: 'POST', body: b, keepalive: true, mode: 'cors', headers: { 'Content-Type': 'text/plain' } }).catch(function () {});
+      } catch (e) {}
+    }
+    function once(k, o) { try { if (sessionStorage.getItem(k)) return; sessionStorage.setItem(k, '1'); } catch (e) { return; } send(o); }
+    var ref = ''; try { if (document.referrer) { var u = new URL(document.referrer); ref = u.origin + u.pathname; } } catch (e) {}
+    setTimeout(function () { once('nkVL:nekobin:' + PAGE, { ev: 'load', r: ref, wd: navigator.webdriver ? 1 : 0 }); }, 0);
+    window.__nkVisitStart = function (m) { send({ ev: 'start', m: String(m || '').slice(0, 8) }); };
+    window.__nkVisitShare = function () { send({ ev: 'share' }); };
+    var done = false, t = null, EV = ['pointerdown', 'touchstart', 'keydown', 'scroll', 'wheel'];
+    function fire() {
+      if (done || document.visibilityState !== 'visible') return;
+      done = true; clearTimeout(t);
+      EV.forEach(function (e) { removeEventListener(e, onAct, true); });
+      once('nkVLh:nekobin:' + PAGE, { ev: 'human' });
+    }
+    function onAct(e) { if (e.isTrusted !== false) fire(); }
+    function arm() { clearTimeout(t); if (!done && document.visibilityState === 'visible') t = setTimeout(fire, 5000); }
+    if (sessionStorage.getItem('nkVLh:nekobin:' + PAGE)) return;
+    EV.forEach(function (e) { addEventListener(e, onAct, { capture: true, passive: true }); });
+    document.addEventListener('visibilitychange', arm);
+    arm();
+  } catch (e) {}
+})();
+
+</script>
 </head>
 <body>
 <main>
   <h1>ねこ瓶<span>ベンチ</span></h1>
-  <p class="ver">バージョン: <span id="ver">2026-12-07 04:12:25</span>（日本時間）</p>
+  <p class="ver">バージョン: <span id="ver">2026-12-07 04:15:11</span>（日本時間）</p>
   <p>1000種類のねこを、<b>猫出し</b>から注ぐ <b>3Dベンチマークゲーム</b>。猫出しは水面のすぐ上（ギリギリ）にあり、出口から出たねこはすぐに水面へ入って、魚のように最後まで泳ぎ続けます。泳ぐ範囲はPC版もモバイル版も同じで、横幅は猫出しの約3倍、奥行きは深くあります（水槽の壁は見えません）。制限時間60秒で、<b>注いだねこの数</b>を競います。画面がだいたい20fpsを切らない範囲で、ねこを一匹ずつ注ぎます。端末が速いほどたくさん注げます。</p>
   <p class="play-row"><a class="play" href="./game/">▶ あそぶ</a>
   <a class="secondary" href="https://nikkukyuu-code.github.io/">サイトトップ</a></p>

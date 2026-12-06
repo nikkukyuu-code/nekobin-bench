@@ -12,7 +12,7 @@ const TOKENS_PER_HOUR_IP = 120;
 const REGISTER_PER_HOUR_IP = 10;
 const TOP = 100;
 const JST = 9 * 3600e3;
-const T = { players: 'neko_bench_players', tokens: 'neko_bench_tokens', scores: 'neko_bench_scores', bests: 'neko_bench_bests' };
+const T = { players: 'neko_bench_players', tokens: 'neko_bench_tokens', scores: 'neko_bench_scores', bests: 'neko_bench_bests', visits: 'neko_bench_visits' };
 
 function cors(req) {
   const o = req.headers.get('Origin') || '';
@@ -61,6 +61,75 @@ function rejectModeMismatch(req, mode) {
     return err(req, 'device', 'この端末ではランキング登録されません（PCはPC版、スマホはモバイル版で登録できます）');
   }
   return null;
+}
+
+const BOT_RE = /bot|crawl|spider|slurp|headless|lighthouse|pagespeed|preview|facebookexternalhit|bingpreview|phantom|puppeteer|playwright|selenium|curl|wget|python|httpclient|java\/|go-http|axios|node-fetch|okhttp/i;
+const VISIT_RATE = new Map();
+function visitRateOk(key) {
+  const now = Date.now(), w = 60000, lim = 40;
+  const e = VISIT_RATE.get(key);
+  if (!e || now - e.t > w) { VISIT_RATE.set(key, { t: now, n: 1 }); if (VISIT_RATE.size > 5000) VISIT_RATE.clear(); return true; }
+  return ++e.n <= lim;
+}
+function parseUA(ua) {
+  let os = 'other', browser = 'other', device = 'desktop';
+  if (/iPhone|iPod/.test(ua)) { os = 'iOS'; device = 'mobile'; }
+  else if (/iPad/.test(ua)) { os = 'iPadOS'; device = 'tablet'; }
+  else if (/Android/.test(ua)) { os = 'Android'; device = /Mobile/.test(ua) ? 'mobile' : 'tablet'; }
+  else if (/Windows/.test(ua)) os = 'Windows';
+  else if (/CrOS/.test(ua)) os = 'ChromeOS';
+  else if (/Mac OS X|Macintosh/.test(ua)) os = 'macOS';
+  else if (/Linux/.test(ua)) os = 'Linux';
+  if (/YouTube|com\.google\.android\.youtube/i.test(ua)) browser = 'YouTube in-app';
+  else if (/Line\//.test(ua)) browser = 'LINE in-app';
+  else if (/Instagram/.test(ua)) browser = 'Instagram in-app';
+  else if (/FBAN|FBAV/.test(ua)) browser = 'Facebook in-app';
+  else if (/Twitter/i.test(ua)) browser = 'X in-app';
+  else if (/Edg\//.test(ua)) browser = 'Edge';
+  else if (/OPR\//.test(ua)) browser = 'Opera';
+  else if (/SamsungBrowser/.test(ua)) browser = 'Samsung Internet';
+  else if (/CriOS|Chrome\//.test(ua)) browser = 'Chrome';
+  else if (/FxiOS|Firefox\//.test(ua)) browser = 'Firefox';
+  else if (/Safari\//.test(ua)) browser = /iPhone|iPad|Macintosh/.test(ua) && !/Version\//.test(ua) ? 'iOS WebView' : 'Safari';
+  else if (/iPhone|iPad/.test(ua)) browser = 'iOS WebView';
+  else if (/; wv\)/.test(ua)) browser = 'Android WebView';
+  if (BOT_RE.test(ua)) device = 'bot';
+  return { os, browser, device };
+}
+function refClean(r) {
+  try { if (!r) return ''; const u = new URL(r); return (u.origin + u.pathname).slice(0, 200); } catch (_) { return ''; }
+}
+async function insertVisit(env, req, rec) {
+  const ua = req.headers.get('User-Agent') || '';
+  const p = parseUA(ua);
+  const ev = rec.ev, page = rec.page, sid = rec.sid;
+  if (!/^(load|human|start|share)$/.test(ev || '')) return;
+  if (!/^(explain|game)$/.test(page || '')) return;
+  if (!/^[a-z0-9]{8,32}$/.test(sid || '')) return;
+  const mode = rec.mode === 'mobile' || rec.mode === 'pc' ? rec.mode : '';
+  const player_id = /^n[a-f0-9]{24}$/.test(rec.player_id || '') ? rec.player_id : null;
+  const country = String((req.cf && req.cf.country) || '').slice(0, 4);
+  const wd = rec.wd === 1 ? 1 : 0;
+  const bot = p.device === 'bot' || BOT_RE.test(ua) ? 1 : 0;
+  await env.DB.prepare(`INSERT INTO ${T.visits} (ts, sid, ev, page, mode, device, os, browser, ref, country, player_id, wd, bot) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+    .bind(rec.ts || Date.now(), sid, ev, page, mode, p.device, p.os, p.browser, refClean(rec.ref), country, player_id, wd, bot).run();
+}
+async function handleVisit(req, env, now, ip) {
+  const o = req.headers.get('Origin') || '';
+  if (!(ORIGINS.includes(o) || LOCAL_RE.test(o))) return new Response('forbidden', { status: 403 });
+  if (!visitRateOk(ip || '0')) return new Response(null, { status: 429, headers: cors(req) });
+  const len = Number(req.headers.get('Content-Length') || 0);
+  if (len > 2048) return new Response(null, { status: 413, headers: cors(req) });
+  const text = await req.text();
+  if (text.length > 2048) return new Response(null, { status: 413, headers: cors(req) });
+  let d; try { d = JSON.parse(text); } catch (_) { return new Response(null, { status: 400, headers: cors(req) }); }
+  try {
+    await insertVisit(env, req, {
+      ts: now, ev: d.ev, page: d.p || d.page, sid: d.sid, mode: d.m || d.mode,
+      ref: d.r || d.ref, player_id: d.id || d.player_id, wd: d.wd
+    });
+  } catch (_) {}
+  return new Response(null, { status: 204, headers: cors(req) });
 }
 
 async function auth(env, id, secret) {
@@ -136,6 +205,10 @@ export default {
         if (cp.c >= TOKENS_PER_HOUR_PLAYER || ci.c >= TOKENS_PER_HOUR_IP) return err(req, 'rate', 'プレイ回数が多すぎます。少し休んでからどうぞ', 429);
         const token = randHex(16);
         await env.DB.prepare(`INSERT INTO ${T.tokens} (token, player_id, mode, ip, issued_at) VALUES (?,?,?,?,?)`).bind(token, p.id, b.mode, ip, now).run();
+        try {
+          const sid = (typeof b.sid === 'string' && /^[a-z0-9]{8,32}$/.test(b.sid)) ? b.sid : ('srv' + randHex(8));
+          await insertVisit(env, req, { ts: now, sid, ev: 'start', page: 'game', mode: b.mode, player_id: p.id, wd: 0 });
+        } catch (_) {}
         return json(req, { ok: true, token });
       }
       if (path === '/run/submit' && req.method === 'POST') {
@@ -165,6 +238,9 @@ export default {
         const rows = await board(env, mode, 'alltime', now);
         const rank = rows.findIndex((r) => r.player_id === p.id) + 1;
         return json(req, { ok: true, mode, score, best, rank: rank || null, total: rows.length });
+      }
+      if (path === '/visit' && req.method === 'POST') {
+        return handleVisit(req, env, now, ip);
       }
       if (path === '/ranking' && req.method === 'GET') {
         const mode = url.searchParams.get('mode');

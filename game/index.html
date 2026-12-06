@@ -5,7 +5,7 @@
 <!--nk-autoupdate--><script>
 /* 自動更新: 新しい版が公開されたら、安全なとき（タイトル画面など・試合中でない）だけ自動で読み込み直す。記録(localStorage)には触れない。 */
 (function () {
-  var PAGE_LABEL = '2026-12-07 04:12:25';
+  var PAGE_LABEL = '2026-12-07 04:15:11';
   var URL = '/nekobin-bench/version.json', KEY = 'nkReloadFor:nekobin-bench', EVERY = 60;
   function safe() { try { return !!(document.querySelector('#screen-title.active, #screen-ranking.active') && !(document.activeElement && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName))); } catch (e) { return false; } }
   var busy = false;
@@ -33,7 +33,58 @@
   <title>ねこ瓶ベンチ｜3D ねこベンチマーク</title>
   <meta name="description" content="1000種類のねこを猫出しから注ぐ3Dベンチマーク。画面が20fpsを切らない範囲で一匹ずつ注ぎ、60秒の匹数を競います。ねこは空中を落ちて水に入り、魚みたいに泳ぎ続けます。" />
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22%3E%3Ctext y=%22.9em%22 font-size=%2290%22%3E%F0%9F%90%B1%3C/text%3E%3C/svg%3E" />
-  <link rel="stylesheet" href="css/style.css?v=20261207041225" />
+  <link rel="stylesheet" href="css/style.css?v=20261207041511" />
+<script>
+/* 訪問ログ: 説明ページ/ゲームの読み込みと計測開始。端末ごとの乱数ID・粗いOS/ブラウザ・参照元のみ。IPや個人情報は送らない。失敗しても何もしない。 */
+(function () {
+  try {
+    var EP = (/^(localhost|127\.0\.0\.1)$/.test(location.hostname)
+      ? 'https://neko-bench-ranking-test.nikkukyuu.workers.dev'
+      : 'https://neko-bench-ranking.nikkukyuu.workers.dev') + '/visit';
+    var PAGE = 'game';
+    var sid = '';
+    try { sid = localStorage.getItem('nekobin-visit-sid') || ''; } catch (e) {}
+    if (!/^[a-z0-9]{8,32}$/.test(sid)) {
+      sid = (Math.random().toString(36).slice(2) + Date.now().toString(36) + Math.random().toString(36).slice(2)).replace(/[^a-z0-9]/g, '').slice(0, 24);
+      try { localStorage.setItem('nekobin-visit-sid', sid); } catch (e) {}
+    }
+    function pid() {
+      try {
+        var v = localStorage.getItem('nekobin-rank-id') || localStorage.getItem('nekobin-rank-id-bak') || '';
+        return /^n[a-f0-9]{24}$/.test(v) ? v : '';
+      } catch (e) { return ''; }
+    }
+    function send(o) {
+      try {
+        o.sid = sid; o.p = PAGE;
+        var id = pid(); if (id) o.id = id;
+        var b = JSON.stringify(o);
+        if (navigator.sendBeacon && navigator.sendBeacon(EP, new Blob([b], { type: 'text/plain' }))) return;
+        fetch(EP, { method: 'POST', body: b, keepalive: true, mode: 'cors', headers: { 'Content-Type': 'text/plain' } }).catch(function () {});
+      } catch (e) {}
+    }
+    function once(k, o) { try { if (sessionStorage.getItem(k)) return; sessionStorage.setItem(k, '1'); } catch (e) { return; } send(o); }
+    var ref = ''; try { if (document.referrer) { var u = new URL(document.referrer); ref = u.origin + u.pathname; } } catch (e) {}
+    setTimeout(function () { once('nkVL:nekobin:' + PAGE, { ev: 'load', r: ref, wd: navigator.webdriver ? 1 : 0 }); }, 0);
+    window.__nkVisitStart = function (m) { send({ ev: 'start', m: String(m || '').slice(0, 8) }); };
+    window.__nkVisitShare = function () { send({ ev: 'share' }); };
+    var done = false, t = null, EV = ['pointerdown', 'touchstart', 'keydown', 'scroll', 'wheel'];
+    function fire() {
+      if (done || document.visibilityState !== 'visible') return;
+      done = true; clearTimeout(t);
+      EV.forEach(function (e) { removeEventListener(e, onAct, true); });
+      once('nkVLh:nekobin:' + PAGE, { ev: 'human' });
+    }
+    function onAct(e) { if (e.isTrusted !== false) fire(); }
+    function arm() { clearTimeout(t); if (!done && document.visibilityState === 'visible') t = setTimeout(fire, 5000); }
+    if (sessionStorage.getItem('nkVLh:nekobin:' + PAGE)) return;
+    EV.forEach(function (e) { addEventListener(e, onAct, { capture: true, passive: true }); });
+    document.addEventListener('visibilitychange', arm);
+    arm();
+  } catch (e) {}
+})();
+
+</script>
 </head>
 <body>
   <canvas id="c"></canvas>
@@ -44,6 +95,7 @@
       <div class="title-head">
       <p class="kicker">3D ねこベンチマーク</p>
       <h1>ねこ瓶<span>ベンチ</span></h1>
+      <p class="ver" id="ver"></p>
       </div>
       <p class="lead">60秒で何匹注げるか！ 猫出しから落ちたねこは、水に入ってから魚みたいに泳ぎ続けます。端末が速いほどたくさん注げる。<br />ねこは全<b>1000種類</b>。図鑑 <b id="dex-title">0/1000種</b></p>
       <p class="fps-rule" id="fps-rule">画面が20fpsを切らない範囲で、できるだけ速くねこを注ぎます（最速はPC版 約300匹/秒＝約3ミリ秒に1匹、モバイル版 約75匹/秒＝約13ミリ秒に1匹）</p>
@@ -65,7 +117,6 @@
         <a class="hub-link" href="https://freegame-mugen.jp/cms/mt-cp.cgi?__mode=view&amp;blog_id=1&amp;id=13413" target="_blank" rel="noopener">フリーゲーム夢現</a>
         <button type="button" class="hub-link share-btn" data-share-btn data-share-title="ねこ瓶ベンチ" data-share-text="ブラウザゲーム「ねこ瓶ベンチ」 ほかのゲームもこちらから遊べます">共有</button>
       </div>
-      <p class="ver" id="ver"></p>
     </div>
   </section>
 
@@ -137,7 +188,7 @@
     </div>
   </section>
 
-  <script type="module" src="js/main.js?v=20261207041225"></script>
+  <script type="module" src="js/main.js?v=20261207041511"></script>
 
 <script>
 /* 共有ボタン: navigator.share → fallback copy + toast (X / LINE) */

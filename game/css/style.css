@@ -141,7 +141,7 @@ dt { opacity: .7; } dd { margin: 0; font-weight: 700; word-break: break-all; }
 .hub-link:hover { filter: brightness(1.04); }
 .hub-link:active { transform: scale(0.98); }
 .title-head { position: sticky; top: -1px; z-index: 4; background: var(--card); padding: 2px 0 4px; }
-.title-card > .ver { position: sticky; bottom: -1px; z-index: 4; background: var(--card); margin: 8px 0 0; padding: 6px 0 2px; }
+.title-head .ver { margin: 2px 0 0; padding: 0; opacity: .7; }
 .rank-rule { margin: 0 0 8px; font-size: 12px; line-height: 1.55; text-align: left; color: #4a2c17; background: #fff8ef; border: 2px solid #f0c89c; border-radius: 14px; padding: 8px 10px; }
 .rank-hint, .rank-lock { display: block; margin: 6px 0 0; font-size: 11px; line-height: 1.45; font-weight: 800; color: #b01830; text-align: center; }
 .rank-hint[hidden], .rank-lock[hidden] { display: none; }
