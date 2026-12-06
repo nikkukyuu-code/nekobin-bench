@@ -5,7 +5,7 @@
 <!--nk-autoupdate--><script>
 /* 自動更新: 新しい版が公開されたら、安全なとき（タイトル画面など・試合中でない）だけ自動で読み込み直す。記録(localStorage)には触れない。 */
 (function () {
-  var PAGE_LABEL = '2026-12-06 17:10:58';
+  var PAGE_LABEL = '2026-12-06 18:40:11';
   var URL = '/nekobin-bench/version.json', KEY = 'nkReloadFor:nekobin-bench', EVERY = 60;
   function safe() { try { return !!(document.querySelector('#screen-title.active, #screen-ranking.active') && !(document.activeElement && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName))); } catch (e) { return false; } }
   var busy = false;
@@ -33,7 +33,7 @@
   <title>ねこ瓶ベンチ｜3D ねこベンチマーク</title>
   <meta name="description" content="1000種類のねこを瓶に注ぐ3D物理ベンチマーク。60秒で何匹注げるか、端末の性能で勝負！あふれたねこも全部カウント。" />
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22%3E%3Ctext y=%22.9em%22 font-size=%2290%22%3E%F0%9F%90%B1%3C/text%3E%3C/svg%3E" />
-  <link rel="stylesheet" href="css/style.css?v=20261206171058" />
+  <link rel="stylesheet" href="css/style.css?v=20261206184011" />
 </head>
 <body>
   <canvas id="c"></canvas>
@@ -45,8 +45,8 @@
       <h1>ねこ瓶<span>ベンチ</span></h1>
       <p class="lead">60秒で何匹注げるか！ あふれたり外に落ちたねこも全部カウント。端末が速いほどたくさん注げる。<br />ねこは全<b>1000種類</b>。図鑑 <b id="dex-title">0/1000種</b></p>
       <div class="modes">
-        <button type="button" class="mode-card" id="card-pc"><span class="mc-ico">💻</span><b>PC版</b><small>超ミニねこ・大容量</small><small>瓶容量 1000匹 / 目安 約70%</small><span class="mc-best">ベスト <b id="best-pc">0匹</b></span></button>
-        <button type="button" class="mode-card" id="card-mobile"><span class="mc-ico">📱</span><b>モバイル版</b><small>ミニねこ・スマホ最適化</small><small>瓶容量 700匹 / 目安 約70%</small><span class="mc-best">ベスト <b id="best-mobile">0匹</b></span></button>
+        <button type="button" class="mode-card" id="card-pc"><span class="mc-ico">💻</span><b>PC版</b><small>超ミニねこ・大容量</small><small>容量ライン 1000匹</small><span class="mc-best">ベスト <b id="best-pc">0匹</b></span></button>
+        <button type="button" class="mode-card" id="card-mobile"><span class="mc-ico">📱</span><b>モバイル版</b><small>ミニねこ・スマホ最適化</small><small>容量ライン 700匹</small><span class="mc-best">ベスト <b id="best-mobile">0匹</b></span></button>
       </div>
       <button type="button" id="btn-start" class="big-btn">モバイル版でスタート</button>
       <button type="button" id="btn-ranking" class="sub-btn">🏆 ランキング</button>
@@ -112,6 +112,6 @@
     </div>
   </section>
 
-  <script type="module" src="js/main.js?v=20261206171058"></script>
+  <script type="module" src="js/main.js?v=20261206184011"></script>
 </body>
 </html>

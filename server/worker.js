@@ -4,7 +4,7 @@
 // Tables are prefixed neko_bench_ so they can share the stb-ranking production D1 (D1 limit 10/10). No cron, no delete endpoints.
 const ORIGINS = ['https://nikkukyuu-code.github.io'];
 const LOCAL_RE = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;
-const MODES = { mobile: { cap: 1000000 }, pc: { cap: 1000000 } }; // anti-cheat only. Score = total poured (no gameplay cap). At 0.0052 cats/step, 1e6 cats would need ~3.2e6 steps/s for 60s — far beyond any real device.
+const MODES = { mobile: { cap: 1000000000 }, pc: { cap: 1000000000 } }; // anti-cheat only (no gameplay cap). Score = total poured. Hard max per physics step = spout spots (mobile 7, PC 13; usually each refills every 2 steps). 1e9 cats in 60 s would need >1.2 million steps/s, far beyond any device.
 const MIN_RUN_MS = 55000;            // token issued at START; run is 60 s
 const MAX_TOKEN_AGE_MS = 2 * 3600e3;
 const TOKENS_PER_HOUR_PLAYER = 40;
