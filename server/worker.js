@@ -1,10 +1,10 @@
 // neko-bench-ranking — ねこ瓶ベンチ (3D cat-jar benchmark) online ranking. Cloudflare Worker + D1.
-// Score = cats inside the jar after a 60 s run (higher is better). Separate boards for mobile / pc.
+// Score = total cats poured in a 60 s run (including overflow / spilled). Higher is better. Separate boards for mobile / pc.
 // Nickname system = same as house-ranking / stb-ranking (register → id+secret, /nickname, 12 chars, duplicate → number suffix).
 // Tables are prefixed neko_bench_ so they can share the stb-ranking production D1 (D1 limit 10/10). No cron, no delete endpoints.
 const ORIGINS = ['https://nikkukyuu-code.github.io'];
 const LOCAL_RE = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;
-const MODES = { mobile: { cap: 3000 }, pc: { cap: 5000 } }; // anti-cheat sanity only: the score counts cats INSIDE the jar, so the physical maximum is ~1.0k (mobile) / ~1.6k (pc); caps are 3x+ that, so fast devices are never rejected
+const MODES = { mobile: { cap: 1000000 }, pc: { cap: 1000000 } }; // anti-cheat only. Score = total poured (no gameplay cap). At 0.0052 cats/step, 1e6 cats would need ~3.2e6 steps/s for 60s — far beyond any real device.
 const MIN_RUN_MS = 55000;            // token issued at START; run is 60 s
 const MAX_TOKEN_AGE_MS = 2 * 3600e3;
 const TOKENS_PER_HOUR_PLAYER = 40;

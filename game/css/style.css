@@ -30,6 +30,7 @@ h1 span { color: var(--or); }
 .panel { position: absolute; background: var(--card); border-radius: 18px; padding: 8px 12px; box-shadow: 0 6px 18px rgba(150, 80, 20, .18); border: 2px solid #ffe2c4; }
 .hud-l { top: calc(8px + env(safe-area-inset-top)); left: 8px; min-width: 150px; }
 .hud-r { top: calc(8px + env(safe-area-inset-top)); right: 8px; text-align: right; min-width: 118px; }
+.hud-count .hud-count-l { display: block; font-size: 11px; font-weight: 700; opacity: .75; }
 .hud-count b { font-size: 34px; color: var(--or); line-height: 1; }
 .hud-count span { font-weight: 700; margin-left: 2px; }
 .hud-fill { display: flex; align-items: center; gap: 6px; font-size: 12px; margin: 4px 0; }
@@ -75,6 +76,7 @@ h1 span { color: var(--or); }
 .r-new { display: none; font-weight: 900; font-size: 22px; color: #fff; padding: 6px; border-radius: 14px; margin-bottom: 6px; background: linear-gradient(90deg, #ff4d8d, #ffb03a, #ffe14d, #4dd8ff, #b06bff); background-size: 300% 100%; animation: rainbow 1s linear infinite; }
 .r-new.show { display: block; }
 .r-mode { margin: 0; font-weight: 800; color: var(--or); }
+.r-score small { display: block; font-size: 14px; font-weight: 800; opacity: .75; }
 .r-score b { font-size: 64px; color: var(--or); line-height: 1.1; }
 .r-score span { font-size: 20px; font-weight: 800; }
 dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; text-align: left; margin: 8px auto; font-size: 14px; max-width: 320px; }

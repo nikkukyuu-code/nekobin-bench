@@ -1,11 +1,11 @@
 // ねこ瓶ベンチ — 3D ねこ注ぎベンチマーク (three.js + cannon-es)
 import * as THREE from './vendor/three.module.min.js';
 import * as CANNON from './vendor/cannon-es.js';
-import { BUILD_TIME } from './version.js?v=20261206163429';
-import { kindInfo, makeFaceAtlas, makeCatGeometry, makeCatMaterial, FACES, MOTIONS } from './cats.js?v=20261206163429';
-import * as fx from './fx.js?v=20261206163429';
-import { detectDevice, isMobileLike } from './device.js?v=20261206163429';
-import * as rank from './rank.js?v=20261206163429';
+import { BUILD_TIME } from './version.js?v=20261206171058';
+import { kindInfo, makeFaceAtlas, makeCatGeometry, makeCatMaterial, FACES, MOTIONS } from './cats.js?v=20261206171058';
+import * as fx from './fx.js?v=20261206171058';
+import { detectDevice, isMobileLike } from './device.js?v=20261206171058';
+import * as rank from './rank.js?v=20261206171058';
 
 const $ = (id) => document.getElementById(id);
 const RUN_SEC = 60;
@@ -17,10 +17,10 @@ const RUN_SEC = 60;
 // ・目安: 最新スマホ(Xeon1コア比 約1.2倍の速さ)でモバイル版 約490匹(容量700の約70%)、
 //         最新ハイエンドPC(同 約2倍)でPC版 約700匹(容量1000の約70%)。
 const MODES = {
-  mobile: { key: 'mobile', label: 'モバイル版', sub: 'ミニねこ・スマホ最適化', capacity: 700, r: 0.3, R: 2.4, H: 9.4, maxBodies: 20000, pour: 0.0052, dpr: 2 },
-  pc: { key: 'pc', label: 'PC版', sub: '超ミニねこ・大容量', capacity: 1000, r: 0.22, R: 2.4, H: 6.0, maxBodies: 20000, pour: 0.0050, dpr: 1.5 },
+  mobile: { key: 'mobile', label: 'モバイル版', sub: 'ミニねこ・スマホ最適化', capacity: 700, r: 0.3, R: 2.4, H: 9.4, maxBodies: 100000, pour: 0.0052, dpr: 2 },
+  pc: { key: 'pc', label: 'PC版', sub: '超ミニねこ・大容量', capacity: 1000, r: 0.22, R: 2.4, H: 6.0, maxBodies: 100000, pour: 0.0050, dpr: 1.5 },
 };
-const MILESTONES = [30, 50, 100, 150, 200, 300, 400, 500, 600, 700, 800, 900, 1000, 1200];
+const MILESTONES = [30, 50, 100, 150, 200, 300, 400, 500, 600, 700, 800, 900, 1000, 1200, 1500, 2000, 3000, 5000, 10000];
 
 /* ---------- local save (new keys only, each with -bak) ---------- */
 function lsGet(k) { try { return localStorage.getItem(k) || localStorage.getItem(k + '-bak') || ''; } catch (_) { return ''; } }
@@ -171,7 +171,7 @@ addEventListener('resize', resize);
 
 /* ---------- state ---------- */
 let state = 'title', runStart = 0, lastT = 0, spawnAcc = 0, autoPour = true, bucketX = 0, bucketTarget = 0, keyDir = 0, bucketVel = 0, bucketRot = 0, stepsPerSec = 0, stepCount = 0, stepWinStart = 0, totalSteps = 0, live = [], frozenIn = 0, dirtyLo = 1e9, dirtyHi = -1;
-let inside = 0, runKinds = new Set(), nextMilestone = 0, prevBest = 0, bestBroken = false, token = null, fpsEma = 60;
+let inside = 0, poured = 0, runKinds = new Set(), nextMilestone = 0, prevBest = 0, bestBroken = false, token = null, fpsEma = 60;
 let fpsSamples = 0, fpsSum = 0, deviceName = '判定中…', lastTick = 0, newKindToast = 0;
 detectDevice().then((d) => { deviceName = d; $('device-name').textContent = d; });
 
@@ -200,12 +200,13 @@ function spawnCat() {
   catScale.push(M.r * (0.98 + Math.random() * 0.08));
   cats.count = n + 1; if (n < dirtyLo) dirtyLo = n; if (n > dirtyHi) dirtyHi = n;
   if (state === 'run') {
+    poured++;
     runKinds.add(kid);
     if (!dex[kid]) { dex[kid] = 1; dexCount++; dexDirty = true; const now = performance.now(); if (now - newKindToast > 700) { newKindToast = now; toastKind(k); } }
     fx.plop();
   }
 }
-function removeCat(b) { // 落ちたねこを消す。swap-remove で配列を詰める（b は live にいるもののみ）
+function removeCat(b) { // 床の下まで落ちたねこは物理から外す（スコア＝注いだ数はすでに加算済み）。swap-remove で配列を詰める
   world.removeBody(b);
   const lj = b.nbLive, lastL = live[live.length - 1]; live[lj] = lastL; lastL.nbLive = lj; live.pop();
   const i = b.nbIdx, last = bodies.length - 1;
@@ -342,7 +343,7 @@ function startCountdown() {
   state = 'count'; show('screen-game'); document.body.classList.add('playing');
   $('result').classList.remove('show');
   $('mode-badge').textContent = M.label;
-  inside = 0; runKinds = new Set(); nextMilestone = 0; bestBroken = false; prevBest = bests[curMode] || 0; token = null;
+  inside = 0; poured = 0; runKinds = new Set(); nextMilestone = 0; bestBroken = false; prevBest = bests[curMode] || 0; token = null;
   spawnAcc = 0; spawnOn = false; bucketX = bucketTarget = 0; bucketVel = 0; bucketRot = 0; fpsSum = 0; fpsSamples = 0;
   if (!autoPour) toggleAuto();
   updateHud(RUN_SEC);
@@ -357,24 +358,24 @@ function startCountdown() {
 }
 
 function updateHud(left) {
-  $('hud-count').textContent = inside;
+  $('hud-count').textContent = poured;
   const pct = Math.round((inside / M.capacity) * 100);
   $('hud-pct').textContent = pct + '%'; $('hud-bar').style.width = Math.min(100, pct) + '%'; $('hud-bar').classList.toggle('over', pct >= 100);
   $('hud-kinds').textContent = `${dexCount}/1000種`; $('hud-run-kinds').textContent = `今回 ${runKinds.size}種`;
   $('hud-time').textContent = left.toFixed(1); $('hud-time').classList.toggle('hurry', left <= 10);
-  $('hud-best').textContent = Math.max(prevBest, bestBroken ? inside : 0) + '匹';
+  $('hud-best').textContent = Math.max(prevBest, bestBroken ? poured : 0) + '匹';
   $('hud-fps').textContent = Math.round(fpsEma) + ' FPS';
   $('hud-rate').textContent = (M.pour * stepsPerSec).toFixed(1) + '匹/秒・' + Math.round(stepsPerSec) + ' step/秒';
 }
 
 async function finishRun() {
   state = 'result';
-  const score = inside, kinds = runKinds.size, avgFps = fpsSamples ? Math.round(fpsSum / fpsSamples) : 0;
+  const score = poured, kinds = runKinds.size, avgFps = fpsSamples ? Math.round(fpsSum / fpsSamples) : 0;
   saveDex();
   const isNew = score > prevBest;
   setBest(curMode, score);
   fx.whistle(); popBanner('しゅうりょう！', 'end', 1400);
-  $('r-score').textContent = score; $('r-pct').textContent = Math.round((score / M.capacity) * 100) + '%';
+  $('r-score').textContent = score; $('r-pct').textContent = Math.round((inside / M.capacity) * 100) + '%';
   $('r-kinds').textContent = `${kinds}種（図鑑 ${dexCount}/1000）`; $('r-fps').textContent = avgFps + ' FPS'; $('r-device').textContent = deviceName;
   $('r-mode').textContent = M.label; $('r-best').textContent = Math.max(score, prevBest) + '匹';
   $('r-new').classList.toggle('show', isNew && score > 0);
@@ -412,8 +413,8 @@ function loop(now) {
     catMat.uniforms.uTime.value = now / 1000; catMat.uniforms.uAnimFrom.value = 0;
   }
   if (state === 'run') {
-    if (prevBest > 0 && !bestBroken && inside > prevBest) { bestBroken = true; fx.fanfare(); fx.fireworks(4); fx.confetti(120, innerWidth / 2, innerHeight * 0.3, 1.2); popBanner('🎉 ベスト更新！ 🎉', 'best', 2600); }
-    while (nextMilestone < MILESTONES.length && inside >= MILESTONES[nextMilestone]) { const m = MILESTONES[nextMilestone++]; popBanner(`${m}匹突破！`, 'ms', 1300); fx.chime(); fx.confetti(40, innerWidth / 2, innerHeight * 0.35, 0.8); }
+    if (prevBest > 0 && !bestBroken && poured > prevBest) { bestBroken = true; fx.fanfare(); fx.fireworks(4); fx.confetti(120, innerWidth / 2, innerHeight * 0.3, 1.2); popBanner('🎉 ベスト更新！ 🎉', 'best', 2600); }
+    while (nextMilestone < MILESTONES.length && poured >= MILESTONES[nextMilestone]) { const m = MILESTONES[nextMilestone++]; popBanner(`${m}匹突破！`, 'ms', 1300); fx.chime(); fx.confetti(40, innerWidth / 2, innerHeight * 0.35, 0.8); }
     if (now - stepWinStart >= 1000) { stepsPerSec = stepCount * 1000 / (now - stepWinStart); stepCount = 0; stepWinStart = now; }
     if (now - lastTick > 100) { updateHud(left); lastTick = now; }
     if (left <= 0) { updateHud(0); finishRun(); }
@@ -475,4 +476,4 @@ buildWorld(curMode); refreshTitle(); show('screen-title');
 let demoT = 0;
 setInterval(() => { if (state === 'title' && bodies.length < 40 && document.visibilityState === 'visible') spawnCat(); }, 450);
 requestAnimationFrame(loop);
-window.__nb = { get state() { return state; }, get inside() { return inside; }, get cats() { return bodies.length; }, get rate() { return M.pour; }, get ticks() { return totalSteps; }, get bucketRot() { return bucketRot; }, get device() { return deviceName; }, get token() { return token; }, kindInfo };
+window.__nb = { get state() { return state; }, get inside() { return inside; }, get poured() { return poured; }, get cats() { return bodies.length; }, get rate() { return M.pour; }, get ticks() { return totalSteps; }, get bucketRot() { return bucketRot; }, get device() { return deviceName; }, get token() { return token; }, kindInfo };

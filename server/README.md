@@ -5,7 +5,7 @@
 - Deployed via the Cloudflare API (multipart script upload) — see `wrangler.jsonc` for the equivalent wrangler config. No cron trigger (account is at 5/5).
 - Endpoints: GET /health, POST /register, POST /nickname, POST /me, POST /run/start {mode}, POST /run/submit {token, score, kinds, fps, device}, GET /ranking?mode=mobile|pc&period=alltime|day[&id]
 - Nickname system: same as house-ranking / stb-ranking (id+secret on register, 12 chars NFKC, duplicate → number suffix).
-- Sanity: single-use token per run issued at START, submit only ≥55 s after the token, token valid 2 h, score cap mobile 3000 / pc 5000 (physical-impossibility sanity cap only; the score counts cats inside the jar, physical max ≈1.0k / 1.6k), 40 runs/h/player, 120/h/IP, 10 registrations/h/IP.
+- Sanity: single-use token per run issued at START, submit only ≥55 s after the token, token valid 2 h, score cap mobile/pc 1,000,000 (anti-cheat only; score = total poured, including overflow). 1e6 cats would need ~3.2e6 physics steps/s for 60s, 40 runs/h/player, 120/h/IP, 10 registrations/h/IP.
 - Backups: `neko_bench_players/scores/bests` were added (additively) to the `ranking-backup` Worker's table list (daily 00:40 JST).
 
 ## ⚠️ PRODUCTION DATA SAFETY
