@@ -1,15 +1,15 @@
 // ねこ瓶ベンチ — 3D ねこ注ぎベンチマーク (three.js 描画 + 猫出しからの落下と水中の泳ぎを Web Worker で計算)
 import * as THREE from './vendor/three.module.min.js';
-import { catKind, catFace, catMotion, catPhase, catScale, OPEN_R, OPEN_Y, SKY_PAD, bucketYOf, worldDims, oceanSurface, SWIM_TYPES, swimTypeOf } from './physics-core.js?v=20261207023422';
-import { buildUnderwater, U as WU } from './underwater.js?v=20261207023422';
-import { createQuality, parseForcedTier, TIERS } from './quality.js?v=20261207023422';
-import { createPost } from './post.js?v=20261207023422';
-import { BUILD_TIME } from './version.js?v=20261207023422';
-import { kindInfo, makeFaceAtlas, makeCatGeometry, makeCatMaterial, FACES, MOTIONS, POSES, catPose } from './cats.js?v=20261207023422';
-import * as fx from './fx.js?v=20261207023422';
-import { detectDevice, isMobileLike } from './device.js?v=20261207023422';
-import * as rank from './rank.js?v=20261207023422';
-import { createPace, PACE_TARGET, PACE_FLOOR, INT_START } from './pace.js?v=20261207023422';
+import { catKind, catFace, catMotion, catPhase, catScale, OPEN_R, OPEN_Y, SKY_PAD, bucketYOf, worldDims, oceanSurface, SWIM_TYPES, swimTypeOf } from './physics-core.js?v=20261207030543';
+import { buildUnderwater, U as WU } from './underwater.js?v=20261207030543';
+import { createQuality, parseForcedTier, TIERS } from './quality.js?v=20261207030543';
+import { createPost } from './post.js?v=20261207030543';
+import { BUILD_TIME } from './version.js?v=20261207030543';
+import { kindInfo, makeFaceAtlas, makeCatGeometry, makeCatMaterial, FACES, MOTIONS, POSES, catPose } from './cats.js?v=20261207030543';
+import * as fx from './fx.js?v=20261207030543';
+import { detectDevice, isMobileLike } from './device.js?v=20261207030543';
+import * as rank from './rank.js?v=20261207030543';
+import { createPace, PACE_TARGET, PACE_FLOOR, INT_START } from './pace.js?v=20261207030543';
 
 const $ = (id) => document.getElementById(id);
 const RUN_SEC = 60;
@@ -19,7 +19,7 @@ const RUN_SEC = 60;
 // ・泳ぎ（魚のように進行方向へ向く・壁や仲間をよける・群れる・14タイプ）は別スレッドの Web Worker で固定 1/60 秒ステップ。
 // ・ねこは最後まで泳ぎ続ける（積もらない・止まらない・計測中に消えない）。数が増えるほど描画は重くなり、注げる数はFPSが決める。
 // ・スコア＝60秒（実時間）で注いだ総数。
-// ・魚は出さない。水槽や充填％はない。猫出しは水面の上の空中にあり、出口と水面のあいだにすきまがある。
+// ・魚は出さない。水槽や充填％はない。猫出しは水面のすぐ上（ギリギリ）にあり、出口と水面のあいだにごく小さいすきまがある。
 const MODES = {
   mobile: { key: 'mobile', label: 'モバイル版', sub: 'ミニねこ・スマホ最適化', r: 0.3, dpr: 2, hi: 220, pixBudget: 2.2e6 },
   pc: { key: 'pc', label: 'PC版', sub: '超ミニねこ', r: 0.22, dpr: 1, hi: 220, pixBudget: 1.4e6 },
@@ -184,12 +184,16 @@ function resize() {
   renderer.setPixelRatio(pr);
   renderer.setSize(w, h, false);
   camera.aspect = w / h;
-  // アングルは 00:01:34（c295765）と同じ計算。hz は当時の 2.0（深い泳ぐ範囲の半分ではない）。
-  const top = bucketYOf(M.H) + SKY_PAD, bottom = -1.0, halfW = M.hx + 0.3;
-  const cy = (top + bottom) / 2, hh = (top - bottom) / 2;
+  // アングルは 00:01:34（c295765）と同じ（少し上から見下ろす。hz は当時の 2.0）。
+  // 猫出しは水面ギリギリなので、画面は猫出しのすぐ上から泳ぐ中央をアップで切る（水底は切れてもよい）。
+  // PC は以前の距離の約 1.75 倍のアップ。モバイルは横幅（猫出しの移動範囲）を収め、余った縦は下に回す。
+  const top = bucketYOf(M.H) + SKY_PAD, viewH = 9.35, halfW = M.hx + 0.3;
   const vt = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
-  const dist = Math.max(hh / vt, halfW / (vt * camera.aspect) + M.hz) * 1.01;
-  camera.position.set(0, cy + dist * 0.07, dist); camera.lookAt(0, cy - 0.15, 0); camera.updateProjectionMatrix();
+  const dist = Math.max((viewH / 2) / vt, halfW / (vt * camera.aspect) + M.hz) * 1.01;
+  // 横長は猫出しを画面上部へ。縦長は左右のHUDのあいだに猫出しが収まるよう、上に余白を残す。
+  const head = camera.aspect >= 1 ? 0.90 : 0.74;
+  const lookY = top - head * dist * vt;
+  camera.position.set(0, lookY + dist * 0.07 + 0.15, dist); camera.lookAt(0, lookY, 0); camera.updateProjectionMatrix();
   const zFog0 = (M.zNear ?? 3) + ((M.zFar ?? -52) - (M.zNear ?? 3)) * 0.18;
   const zFog1 = (M.zFar ?? -52) + 1;
   const fogNear = Math.max(4, camera.position.z - zFog0);
@@ -214,7 +218,7 @@ let fpsSamples = 0, fpsSum = 0, deviceName = '判定中…', lastTick = 0, newKi
 detectDevice().then((d) => { deviceName = d; $('device-name').textContent = d; });
 
 /* ---------- physics worker ---------- */
-const worker = new Worker(new URL('./physics-worker.js?v=20261207023422', import.meta.url), { type: 'module' });
+const worker = new Worker(new URL('./physics-worker.js?v=20261207030543', import.meta.url), { type: 'module' });
 let physReady = false, physVersion = '';
 function postW(m, tr) { worker.postMessage(m, tr || []); }
 worker.onerror = (e) => { console.error('physics worker error', e.message || e); };
@@ -621,9 +625,10 @@ function loop() {
   bucketX += (bucketTarget - bucketX) * Math.min(1, dt * 12);
   bucketVel = dt > 0 ? (bucketX - prevX) / dt : 0;
   const xMax = M.bx;
-  const tiltTarget = -THREE.MathUtils.clamp(bucketX / xMax, -1, 1) * 0.5 - THREE.MathUtils.clamp(bucketVel * 0.05, -0.18, 0.18);
+  // 水面ギリギリなので、傾きと揺れは波に沈まない範囲に抑える
+  const tiltTarget = -THREE.MathUtils.clamp(bucketX / xMax, -1, 1) * 0.09 - THREE.MathUtils.clamp(bucketVel * 0.03, -0.02, 0.02);
   bucketRot += (tiltTarget - bucketRot) * Math.min(1, dt * 10);
-  if (bucket) { bucket.position.x = bucketX; bucket.rotation.z = bucketRot; bucket.position.y = bucketYOf(M.H) + Math.sin(now / 400) * 0.04; postW({ t: 'bucket', x: bucketX, y: bucket.position.y, rot: bucketRot, vel: bucketVel }); }
+  if (bucket) { bucket.position.x = bucketX; bucket.rotation.z = bucketRot; bucket.position.y = bucketYOf(M.H) + Math.sin(now / 400) * 0.015; postW({ t: 'bucket', x: bucketX, y: bucket.position.y, rot: bucketRot, vel: bucketVel }); }
   let left = RUN_SEC;
   if (state === 'run') { left = Math.max(0, RUN_SEC - (performance.now() - runStart) / 1000); fpsSum += Math.min(1 / dt, 1000); fpsSamples++; } // timer = real wall clock
   catMat.uniforms.uTime.value = now / 1000; catMat.uniforms.uAnimFrom.value = posePreviewIdx >= 0 ? 1e6 : 0;

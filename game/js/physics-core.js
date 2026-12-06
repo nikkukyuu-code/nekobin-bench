@@ -6,7 +6,7 @@ export const DT = 1 / 60;
 export const OPEN_R = 1.0;      // 猫出し底の出口の半径（見た目の猫出しと同じ）
 export const OPEN_Y = -0.8;     // 出口のローカル高さ
 export const WATER_UP = 0.6;    // 基準 H から水面までの高さ
-export const AIR_GAP = 2.2;     // 猫出しの出口と水面のあいだの、見える空気のすきま
+export const AIR_GAP = 0.28;    // 出口と水面のすきま（波に触れない程度のギリギリ）
 export const SKY_PAD = 1.35;    // 画面の上端は猫出しの中心よりこれだけ上まで映す（空）
 export const BUCKET_R = 1.32;   // 見た目の猫出し（つば）の半径。幅は 2.64
 // 泳ぐ範囲は PC / モバイルで同じ。横幅は猫出しの約3倍。奥行きは 55.44 のまま。
@@ -20,7 +20,7 @@ export const PLAY_H = 10.4;                     // 水面までの基準高さ�
 export const EXIT_SPEED = 2.2;  // 以前の出口の速さ（m/s）
 export const FALL_SPEED = EXIT_SPEED * 10; // 空中を落ちる速さ（10倍）
 export const FLOOR_Y = 0.3;     // 水底（砂の上面）の高さ
-/** 水面の高さ。猫出しはその上の空中にあり、出口と水面のあいだに空気のすきまがある。 */
+/** 水面の高さ。猫出しは水面のすぐ上にあり、出口と水面のあいだにごく小さいすきまがある。 */
 export const oceanSurface = (H) => H + WATER_UP;
 /** 猫出し中心の世界高さ。出口はここから OPEN_Y だけ下。 */
 export const bucketYOf = (H) => oceanSurface(H) + AIR_GAP - OPEN_Y;
