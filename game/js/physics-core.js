@@ -6,17 +6,19 @@ export const OPEN_R = 1.0;      // バケツ底の注ぎ口の半径（見た目
 export const OPEN_Y = -0.8;     // 注ぎ口のローカル高さ
 export const SPAWN_V = 24;      // 注ぎ口から出るときの初速（バケツの下向き, m/s）
 export const KILL_Y = -3;      // 床より下に落ちたねこは数えたうえで物理から外す
-export const BUCKET_UP = 2.2;  // バケツの高さ（水槽の縁からの高さ）
-export const FENCE_H = 1.3;    // 台（キャビネット）の縁の囲いの高さ（水槽から溢れたねこがここにたまる）
-export const WATER_BASE = 0.74; // 最初の水位（水槽の高さの割合）。ねこが入ると変位で上がり、縁まで来たら溢れる
-export const RIM_GAP = 0.12;    // 水位の上限（縁の少し下＝ここを超えた水分は台へ溢れる）
+export const BUCKET_UP = 2.2;  // バケツの高さ（見えない囲いの縁からの高さ）
+export const FENCE_H = 1.3;    // 水底のまわりの見えない囲いの高さ（溢れたねこがいったんここにたまる）
+export const WATER_BASE = 0.74; // 互換のため残す（見た目の水面は常に oceanSurface）
+export const RIM_GAP = 0.12;    // 見えない囲いの縁の少し下（ここを超えたねこはまわりの水底へ溢れる）
 export const CAT_DENSITY = 1.4; // 水に対するねこの比重（1.3〜1.5の中央）。水より明らかに重く、泳ぎながら沈む
-export const FLOOR_Y = 0.3;     // 水槽の底（砂の上面）の高さ
+export const FLOOR_Y = 0.3;     // 水底（砂の上面）の高さ
 export const SPILL_A = 80;      // 越流の流れの強さ（m/s²）
-export const LEDGE = 1.7;       // 水槽のまわりの台の張り出し（溢れたねこの受け皿）
+export const LEDGE = 1.7;       // 見えない囲いのまわりの水底の幅（溢れたねこの受け皿）
 export const tableSize = (hx, hz) => ({ tw: 2 * hx + 2 * LEDGE, td: 2 * hz + 2 * LEDGE });
+/** 水面の高さ（画面の上のほう）。バケツのすぐ上。水位は変位で変わらない（海の中にいるため）。 */
+export const oceanSurface = (H) => H + BUCKET_UP + 0.55;
 
-/** 画面（縦横比）いっぱいに水槽を置く寸法。物理と見た目と描画カメラが同じ値を使う。 */
+/** 画面（縦横比）いっぱいに見える範囲の寸法。物理の見えない囲いとカメラが同じ値を使う。 */
 export function tankDims(aspect, wide = false) {
   const a = Math.max(0.3, Math.min(2.6, aspect || 0.5));
   const topPad = BUCKET_UP + 1.55, botPad = 1.0;
@@ -26,7 +28,7 @@ export function tankDims(aspect, wide = false) {
   const hz = a < 1 ? 1.8 : 2.0;
   return { hx, hz, H, bx: Math.max(1.0, hx - 1.25) };
 }
-/** 水槽の中の岩・サンゴ（物理は固定の球。見た目も同じ位置）。決まった並びなので Worker と描画で一致する。 */
+/** 水底の岩・サンゴ（物理は固定の球。見た目も同じ位置）。決まった並びなので Worker と描画で一致する。 */
 export function tankDecor(hx, hz, H) {
   const out = [], k = Math.min(1, hx / 4.5);
   const add = (type, x, z, r, y0 = 0) => out.push({ type, x, y: FLOOR_Y + r * 0.45 + y0, z, r });
@@ -37,11 +39,11 @@ export function tankDecor(hx, hz, H) {
   if (hx > 5) { add('rock', -hx * 0.55, -hz * 0.6, 0.6); add('coral', hx * 0.6, -hz * 0.5, 0.5); add('rock', hx * 0.35, -hz * 0.6, 0.45); add('coral', -hx * 0.8, hz * 0.2, 0.4); }
   return out;
 }
-/** 水槽（箱）の内側かどうか */
+/** 見えない囲い（箱）の内側かどうか */
 export function inTankBox(x, y, z, hx, hz, H, r) {
   return y > 0.12 && y < H + r * 0.6 && Math.abs(x) < hx - 0.02 && Math.abs(z) < hz - 0.02;
 }
-/** 水槽の水の体積（底面積×高さ） */
+/** 見えない囲いの底面積 */
 export const tankArea = (hx, hz) => 4 * hx * hz;
 
 // ねこID → 種類・表情・動き・位相・大きさ（メインスレッドと同じ関数）
@@ -68,18 +70,19 @@ export function createSim(RAPIER, opt) {
   world.timestep = DT;
   const fixed = (desc) => world.createCollider(desc.setFriction(0.3).setRestitution(0.1));
   const { tw, td } = tableSize(hx, hz);
-  fixed(RAPIER.ColliderDesc.cuboid(tw / 2, 0.3, td / 2).setTranslation(0, -0.3, 0));        // 台（キャビネットの天板）
-  // 水槽: 砂の底と4枚のガラス壁（上は開いている）。厚めの壁＝高速でも抜けない。
+  // 広い水底（砂の上面 = FLOOR_Y）。囲いの中も外も同じ高さの海の底。見た目の台や水槽は出さない。
+  const floorHalf = 0.4;
+  fixed(RAPIER.ColliderDesc.cuboid(tw / 2, floorHalf, td / 2).setTranslation(0, FLOOR_Y - floorHalf, 0));
+  // 見えない壁（上は開いている）。厚め＝高速でも抜けない。見た目には出さないので、ねこは同じ場所に積もる。
   const th = 1.0, wallH = H / 2 + 0.2;
-  fixed(RAPIER.ColliderDesc.cuboid(hx, (FLOOR_Y) / 2, hz).setTranslation(0, FLOOR_Y / 2, 0));
   fixed(RAPIER.ColliderDesc.cuboid(th / 2, wallH, hz + th).setTranslation(hx + th / 2, wallH - 0.2, 0));
   fixed(RAPIER.ColliderDesc.cuboid(th / 2, wallH, hz + th).setTranslation(-(hx + th / 2), wallH - 0.2, 0));
   fixed(RAPIER.ColliderDesc.cuboid(hx + th, wallH, th / 2).setTranslation(0, wallH - 0.2, hz + th / 2));
   fixed(RAPIER.ColliderDesc.cuboid(hx + th, wallH, th / 2).setTranslation(0, wallH - 0.2, -(hz + th / 2)));
   // 岩・サンゴ（固定の球。見た目と同じ位置）
   for (const d of tankDecor(hx, hz, H)) fixed(RAPIER.ColliderDesc.ball(d.r * 0.92).setTranslation(d.x, d.y, d.z));
-  // 台の縁の囲い（内側が台の端に一致。高さ FENCE_H を超えたら溢れる）
-  const fth = 1.0, hw = tw / 2, hd = td / 2, fh = FENCE_H, fy = fh / 2 - 0.04;
+  // 水底の縁の見えない囲い（内側が水底の端に一致。高さ FENCE_H を超えたら深いほうへ落ちる）
+  const fth = 1.0, hw = tw / 2, hd = td / 2, fh = FENCE_H, fy = FLOOR_Y + fh / 2 - 0.04;
   fixed(RAPIER.ColliderDesc.cuboid(fth / 2, fh / 2 + 0.04, hd + fth).setTranslation(hw + fth / 2, fy, 0));
   fixed(RAPIER.ColliderDesc.cuboid(fth / 2, fh / 2 + 0.04, hd + fth).setTranslation(-(hw + fth / 2), fy, 0));
   fixed(RAPIER.ColliderDesc.cuboid(hw + fth, fh / 2 + 0.04, fth / 2).setTranslation(0, fy, hd + fth / 2));
@@ -92,10 +95,10 @@ export function createSim(RAPIER, opt) {
   let bodiesA = new Array(cap), ids = new Uint32Array(cap), pose = new Float32Array(cap * 7), inFlag = new Uint8Array(cap), frz = new Uint8Array(cap), slowT = new Float32Array(cap);
   const slotOf = new Map(); // handle -> slot
   const CAT_V = (4 / 3) * Math.PI * r ** 3;
-  const rimY = H - RIM_GAP, baseWaterY = H * WATER_BASE, AREA = tankArea(hx, hz), VRim = AREA * rimY;
+  const rimY = H - RIM_GAP, oceanY = oceanSurface(H), AREA = tankArea(hx, hz), VRim = AREA * rimY;
   const inBowl = (x, y, z) => inTankBox(x, y, z, hx, hz, H, r);
   const s = {
-    world, spots, nextId: 1, poured: 0, inside: 0, steps: 0, waterY: baseWaterY, swimN: 0,
+    world, spots, nextId: 1, poured: 0, inside: 0, steps: 0, waterY: oceanY, swimN: 0,
     bucket: { x: 0, y: H + BUCKET_UP, rot: 0, vel: 0 },
     get count() { return n; }, ids: () => ids, pose: () => pose,
   };
@@ -157,20 +160,15 @@ export function createSim(RAPIER, opt) {
   };
   /** 水位の更新＋水中のねこに浮力・抵抗・3Dの泳ぎの力。比重 CAT_DENSITY で沈みつつ泳ぐ。 */
   s.applyWater = () => {
-    let wet = 0;
-    for (let k = 0; k < n; k++) {
-      const t = bodiesA[k].translation();
-      if (inBowl(t.x, t.y, t.z) && t.y < s.waterY + r) wet++;
-    }
-    s.waterY = Math.min(rimY, baseWaterY + (wet * CAT_V) / AREA);
+    s.waterY = oceanY; // 海の中にいるので水面は常に上。変位では動かさない。
     const wy = s.waterY, tt = s.steps * DT;
     s.swimN = 0;
     for (let k = 0; k < n; k++) {
       if (frz[k]) continue;
       const body = bodiesA[k], p = body.translation();
-      const frac = inBowl(p.x, p.y, p.z) ? subFrac(p.y, wy) : 0;
+      const frac = subFrac(p.y, wy);
       body.resetForces(true); body.resetTorques(true);
-      // 縁の高さまで来た水面は溢れて流れ出す（越流）。水槽の真上のねこを縁の外へ運ぶ＝満杯でも注ぎがふさがらない。
+      // 見えない囲いの縁まで来たねこを外（まわりの水底）へ運ぶ＝満杯でも注ぎがふさがらない。
       let ox = 0, oz = 0;
       if (p.y > rimY - 0.55 && p.y < H + 7 && Math.abs(p.x) < hx + 0.35 && Math.abs(p.z) < hz + 0.35) {
         const over = Math.min(1, (p.y - (rimY - 0.55)) / 1.2) * SPILL_A * CAT_V;
@@ -194,22 +192,29 @@ export function createSim(RAPIER, opt) {
       else if (style === 5) { sx = Math.sin(tt * w2 * 2 + ph) * amp * 1.2; sz = Math.sin(tt * w1 * 2 + ph * 2) * amp * 1.2; sy = Math.sin(tt * w1 + ph) * amp * 0.95; }
       else if (style === 6) { sx = Math.sin(tt * 0.5 + ph) * amp * 0.7; sz = Math.cos(tt * 0.4 + ph) * amp * 0.7; sy = Math.cos(tt * 0.6 + ph) * amp * 0.7; body.addTorque({ x: Math.sin(tt * w1) * 4, y: 5.5, z: Math.cos(tt * w2) * 3 }, true); }
       else { const pulse = Math.max(0, Math.sin(tt * w1 + ph)); const surge = pulse ** 4 * amp * 2; sx = Math.sin(ph) * surge; sz = Math.cos(ph) * surge; sy = (pulse - 0.35) * amp; }
-      { // 水槽の壁（左右・前後）に近づいたら内側へ。壁沿いにも泳げるよう弱めに
-        const ex = Math.abs(p.x) - (hx - 1.0), ez = Math.abs(p.z) - (hz - 0.55);
-        if (ex > 0) sx -= Math.sign(p.x) * ex * amp * 1.6;
-        if (ez > 0) sz -= Math.sign(p.z) * ez * amp * 2.2;
+      { // 見えない囲いの内側にいるときだけ、壁に近づいたら内側へ（溢れたねこは引き戻さない）
+        if (p.y < rimY && Math.abs(p.x) < hx && Math.abs(p.z) < hz) {
+          const ex = Math.abs(p.x) - (hx - 1.0), ez = Math.abs(p.z) - (hz - 0.55);
+          if (ex > 0) sx -= Math.sign(p.x) * ex * amp * 1.6;
+          if (ez > 0) sz -= Math.sign(p.z) * ez * amp * 2.2;
+        }
       }
-      // 泳ぎの上下は残すが、大きさは沈む力（自重−浮力）を上回らないようにする
-      sy *= 0.4;
-      if (p.y < FLOOR_Y + 0.1 + r) sy += amp * 0.5; // 床にめり込まない程度にだけ上へ
-      if (p.y > wy - r * 1.2 && style !== 7) sy -= amp * 0.45;
+      // まわりの水底（囲いの外）では泳ぎの力を止めて沈めて積もらせる（見た目は水中のまま、固定できるように）
+      const outside = Math.abs(p.x) >= hx || Math.abs(p.z) >= hz;
+      if (outside && p.y < H) { sx = 0; sy = 0; sz = 0; body.setLinearDamping(2.6); body.setAngularDamping(1.6); }
+      else {
+        // 泳ぎの上下は残すが、大きさは沈む力（自重−浮力）を上回らないようにする
+        sy *= 0.4;
+        if (p.y < FLOOR_Y + 0.1 + r) sy += amp * 0.5; // 床にめり込まない程度にだけ上へ
+        if (p.y > wy - r * 1.2 && style !== 7) sy -= amp * 0.45;
+      }
       body.addForce({ x: fx + sx * frac * mass + ox, y: fy + sy * frac * mass, z: fz + sz * frac * mass + oz }, true);
       s.swimN++;
     }
   };
   s.step = () => { s.applyWater(); world.step(); s.steps++; };
   /** 動いているねこだけ姿勢を読み直し、鉢の中の数を更新し、床下に落ちたねこを外す。 */
-  // 机の上、または水が混み合って底（や中層）に詰まったねこは「固定」。泳いでいるねこは固定しない。全端末に同じ条件。処理制限・注ぎの上限はなし。
+  // まわりの水底で止まったねこ、または囲いの中で詰まったねこは「固定」。泳いでいるねこは固定しない。処理制限・注ぎの上限はなし。
   const FREEZE_V2 = 0.3, FREEZE_W2 = 3, FREEZE_T = 0.33, frozen = [];
   let lastSyncStep = 0;
   const dead = [];
@@ -224,9 +229,8 @@ export function createSim(RAPIER, opt) {
       const inn = inBowl(t.x, t.y, t.z) ? 1 : 0;
       if (inn !== inFlag[k]) { s.inside += inn - inFlag[k]; inFlag[k] = inn; }
       if (t.y < KILL_Y) { dead.push(body.handle); return; }
-      // 机の上で止まったねこ、または水がいっぱいで詰まったねこだけ固定。まだ泳げる空間があるねこは固定しない。
-      // 台の上（水槽の真上以外）で止まったねこは固定。水槽の真上のこんもりは固定しない＝あふれてころがり落ち、注ぎがふさがらない。
-      const onYard = !inn && t.y > 0.05 && Math.abs(t.x) < hw - r * 0.1 && Math.abs(t.z) < hd - r * 0.1 && !(Math.abs(t.x) < hx && Math.abs(t.z) < hz);
+      // まわりの水底（囲いの真上以外）で止まったねこは固定。囲いの真上のこんもりは固定しない＝あふれてころがり落ち、注ぎがふさがらない。
+      const onYard = !inn && t.y > FLOOR_Y - 0.05 && Math.abs(t.x) < hw - r * 0.1 && Math.abs(t.z) < hd - r * 0.1 && !(Math.abs(t.x) < hx && Math.abs(t.z) < hz);
       const fill = (s.inside * CAT_V) / Math.max(VRim, 1e-6);
       const packedLow = inn && fill > 0.22 && t.y < Math.max(0.7, s.waterY * 0.42);
       const packedAll = inn && fill > 0.36 && t.y < s.waterY * 0.9;
@@ -241,7 +245,7 @@ export function createSim(RAPIER, opt) {
     for (const h of dead) { const k = slotOf.get(h); if (k !== undefined) removeSlot(k); }
     return dead.length;
   };
-  s.clear = () => { while (n) removeSlot(n - 1); s.inside = 0; s.waterY = baseWaterY; s.swimN = 0; };
+  s.clear = () => { while (n) removeSlot(n - 1); s.inside = 0; s.waterY = oceanY; s.swimN = 0; };
   s.free = () => { world.free(); };
   return s;
 }

@@ -1,12 +1,13 @@
 :root { --or: #ff8a3d; --or2: #ffb066; --cream: #fff6ea; --ink: #4a2c17; --card: rgba(255, 251, 244, .92); }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-html, body { margin: 0; height: 100%; overflow: hidden; font-family: "Hiragino Maru Gothic ProN", "Rounded Mplus 1c", "M PLUS Rounded 1c", "Hiragino Sans", "Noto Sans JP", system-ui, sans-serif; color: var(--ink); background: radial-gradient(ellipse at 50% 20%, #fffaf2 0%, #ffe9cf 55%, #f6cf9f 100%); }
+html, body { margin: 0; height: 100%; overflow: hidden; font-family: "Hiragino Maru Gothic ProN", "Rounded Mplus 1c", "M PLUS Rounded 1c", "Hiragino Sans", "Noto Sans JP", system-ui, sans-serif; color: var(--ink); background: radial-gradient(ellipse at 50% 0%, #7ecce8 0%, #1a6a96 45%, #07304a 100%); }
 #c { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; touch-action: none; }
 #fx { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; z-index: 30; }
 button { font: inherit; color: inherit; cursor: pointer; }
 .screen { position: fixed; inset: 0; display: none; z-index: 10; pointer-events: none; }
 .screen.active { display: block; }
-#screen-title.active, #screen-ranking.active { display: flex; align-items: center; justify-content: center; padding: 14px; pointer-events: auto; background: rgba(255, 240, 220, .35); }
+#screen-title.active, #screen-ranking.active { display: flex; align-items: center; justify-content: center; padding: 14px; pointer-events: auto; background: rgba(8, 40, 64, .22); }
+.beta-tag { position: absolute; top: 14px; right: 14px; background: #ff5d5d; color: #fff; font-weight: 800; padding: 4px 10px; border-radius: 999px; font-size: 13px; transform: rotate(8deg); box-shadow: 0 3px 0 #c94040; z-index: 1; }
 .title-card { position: relative; width: min(560px, 100%); max-height: 100%; overflow: auto; background: var(--card); border-radius: 28px; padding: 22px 20px 16px; text-align: center; box-shadow: 0 12px 40px rgba(160, 90, 30, .25); border: 3px solid #ffe0bd; }
 .kicker { margin: 0; color: var(--or); font-weight: 800; letter-spacing: .1em; font-size: 13px; }
 h1 { margin: 2px 0 6px; font-size: clamp(34px, 9vw, 52px); letter-spacing: .04em; text-shadow: 0 3px 0 #ffd7ae; }
