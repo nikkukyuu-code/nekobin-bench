@@ -1,11 +1,11 @@
 // ねこ瓶ベンチ β — 3D ねこ注ぎベンチマーク (three.js + cannon-es)
 import * as THREE from './vendor/three.module.min.js';
 import * as CANNON from './vendor/cannon-es.js';
-import { BUILD_TIME } from './version.js?v=20261206135459';
-import { kindInfo, makeFaceAtlas, makeCatGeometry, makeCatMaterial, FACES, MOTIONS } from './cats.js?v=20261206135459';
-import * as fx from './fx.js?v=20261206135459';
-import { detectDevice, isMobileLike } from './device.js?v=20261206135459';
-import * as rank from './rank.js?v=20261206135459';
+import { BUILD_TIME } from './version.js?v=20261206140100';
+import { kindInfo, makeFaceAtlas, makeCatGeometry, makeCatMaterial, FACES, MOTIONS } from './cats.js?v=20261206140100';
+import * as fx from './fx.js?v=20261206140100';
+import { detectDevice, isMobileLike } from './device.js?v=20261206140100';
+import * as rank from './rank.js?v=20261206140100';
 
 const $ = (id) => document.getElementById(id);
 const RUN_SEC = 60;
@@ -59,7 +59,7 @@ function woodTexture() {
 const woodTex = woodTexture();
 
 /* ---------- world (rebuilt per mode) ---------- */
-let M = MODES.mobile, world, sceneRoot, cats, bucket, bodies = [], catShape, catScale = [];
+let jarRadiusAt = null, M = MODES.mobile, world, sceneRoot, cats, bucket, bodies = [], catShape, catScale = [];
 let instCol1, instCol2, instCol3, instParams, instShape;
 function buildWorld(mode) {
   M = MODES[mode];
@@ -70,19 +70,49 @@ function buildWorld(mode) {
   const tw = R * 7, td = R * 3.2;
   const table = new THREE.Mesh(new THREE.BoxGeometry(tw, 0.6, td), new THREE.MeshLambertMaterial({ map: woodTex }));
   woodTex.repeat.set(2, 1); table.position.y = -0.3; sceneRoot.add(table);
-  // glass jar
-  const glassMat = new THREE.MeshPhongMaterial({ color: 0xe8f6ff, specular: 0xffffff, shininess: 120, transparent: true, opacity: 0.17, side: THREE.DoubleSide, depthWrite: false });
-  const wall = new THREE.Mesh(new THREE.CylinderGeometry(R + 0.08, R + 0.08, H, 48, 1, true), glassMat); wall.position.y = H / 2; wall.renderOrder = 2; sceneRoot.add(wall);
-  const rimMat = new THREE.MeshPhongMaterial({ color: 0xf4fbff, specular: 0xffffff, shininess: 150, transparent: true, opacity: 0.55 });
-  const rim = new THREE.Mesh(new THREE.TorusGeometry(R + 0.08, 0.09, 8, 48), rimMat); rim.rotation.x = Math.PI / 2; rim.position.y = H; rim.renderOrder = 3; sceneRoot.add(rim);
-  const base = new THREE.Mesh(new THREE.CylinderGeometry(R + 0.12, R + 0.16, 0.25, 48), new THREE.MeshPhongMaterial({ color: 0xdff0f7, transparent: true, opacity: 0.6, shininess: 100 })); base.position.y = 0.125; base.renderOrder = 2; sceneRoot.add(base);
-  for (const [a, w, o] of [[-0.55, 0.16, 0.35], [-0.38, 0.06, 0.25], [0.6, 0.08, 0.18]]) {
-    const hl = new THREE.Mesh(new THREE.PlaneGeometry(w, H * 0.86), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: o, depthWrite: false }));
-    hl.position.set(Math.sin(a) * (R + 0.1), H * 0.5, Math.cos(a) * (R + 0.1)); hl.rotation.y = a; hl.renderOrder = 4; sceneRoot.add(hl);
+  // かわいいガラス瓶（見た目だけぽっちゃり。ねこが入る内側の物理コライダーは真っ直ぐな円柱のまま＝容量は変わらない）
+  const bulge = (y) => R + 0.08 + 0.22 * Math.pow(Math.sin(Math.PI * Math.min(1, Math.max(0, y / H))), 1.4);
+  jarRadiusAt = bulge;
+  const jarProf = []; for (let i = 0; i <= 20; i++) { const y = 0.25 + (H - 0.25) * i / 20; jarProf.push(new THREE.Vector2(bulge(y), y)); }
+  const glassMat = new THREE.MeshPhongMaterial({ color: 0xffe3f1, specular: 0xffffff, shininess: 140, transparent: true, opacity: 0.2, side: THREE.DoubleSide, depthWrite: false });
+  const wall = new THREE.Mesh(new THREE.LatheGeometry(jarProf, 40), glassMat); wall.renderOrder = 2; sceneRoot.add(wall);
+  const pink = new THREE.MeshLambertMaterial({ color: 0xffa6c4 }), pinkLt = new THREE.MeshLambertMaterial({ color: 0xffd0e0 });
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(R + 0.1, 0.13, 10, 48), new THREE.MeshPhongMaterial({ color: 0xffc3d8, specular: 0xffffff, shininess: 80 })); rim.rotation.x = Math.PI / 2; rim.position.y = H; sceneRoot.add(rim);
+  // ねこみみ（瓶の口の左右）
+  for (const sd of [-1, 1]) {
+    const ear = new THREE.Mesh(new THREE.ConeGeometry(0.5, 0.9, 4), pink); ear.position.set(sd * (R * 0.62), H + 0.36, -R * 0.22); ear.rotation.z = -sd * 0.28; ear.rotation.y = Math.PI / 4; sceneRoot.add(ear);
+    const inner = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.5, 4), new THREE.MeshLambertMaterial({ color: 0xfff0f5 })); inner.position.set(sd * (R * 0.62) - sd * 0.01, H + 0.3, -R * 0.22 + 0.1); inner.rotation.z = -sd * 0.28; inner.rotation.y = Math.PI / 4; sceneRoot.add(inner);
   }
+  // リボン（首）とちょうちょ
+  const ribbon = new THREE.Mesh(new THREE.TorusGeometry(bulge(H - 0.55) + 0.04, 0.09, 8, 48), pink); ribbon.rotation.x = Math.PI / 2; ribbon.position.y = H - 0.55; sceneRoot.add(ribbon);
+  const bz = bulge(H - 0.55) + 0.1;
+  for (const sd of [-1, 1]) { const w = new THREE.Mesh(new THREE.SphereGeometry(0.3, 10, 8), pink); w.scale.set(1.2, 0.8, 0.45); w.position.set(sd * 0.3, H - 0.55, bz); w.rotation.z = sd * 0.35; sceneRoot.add(w); }
+  const knot = new THREE.Mesh(new THREE.SphereGeometry(0.14, 8, 6), pinkLt); knot.position.set(0, H - 0.55, bz + 0.04); sceneRoot.add(knot);
+  // ねこ顔＆肉球のラベル
+  const lc = document.createElement('canvas'); lc.width = 256; lc.height = 256; const lg = lc.getContext('2d');
+  lg.fillStyle = '#fff8ee'; lg.beginPath(); lg.roundRect(8, 8, 240, 240, 60); lg.fill(); lg.lineWidth = 8; lg.strokeStyle = '#ffa6c4'; lg.stroke();
+  lg.fillStyle = '#ffb066'; lg.beginPath(); lg.ellipse(128, 118, 66, 56, 0, 0, 7); lg.fill();
+  for (const sd of [-1, 1]) { lg.beginPath(); lg.moveTo(128 + sd * 28, 74); lg.lineTo(128 + sd * 62, 40); lg.lineTo(128 + sd * 68, 92); lg.fill(); }
+  lg.fillStyle = '#4a2c17'; for (const sd of [-1, 1]) { lg.beginPath(); lg.ellipse(128 + sd * 28, 112, 7, 9, 0, 0, 7); lg.fill(); }
+  lg.fillStyle = '#ff7f9a'; lg.beginPath(); lg.moveTo(122, 128); lg.lineTo(134, 128); lg.lineTo(128, 135); lg.fill();
+  lg.strokeStyle = '#4a2c17'; lg.lineWidth = 4; lg.lineCap = 'round'; lg.beginPath(); lg.arc(119, 137, 9, 0.1, 2.6); lg.arc(137, 137, 9, 0.5, 3.0); lg.stroke();
+  lg.fillStyle = '#ffa6c4'; for (const [px, py] of [[62, 204], [128, 214], [194, 204]]) { lg.beginPath(); lg.ellipse(px, py, 11, 9, 0, 0, 7); lg.fill(); for (const [dx, dy] of [[-13, -12], [-4, -18], [6, -18], [15, -11]]) { lg.beginPath(); lg.arc(px + dx, py + dy, 4.5, 0, 7); lg.fill(); } }
+  const lt = new THREE.CanvasTexture(lc); lt.colorSpace = THREE.SRGBColorSpace; lt.anisotropy = 4;
+  const labelY = H * 0.5, labelH = Math.min(1.5, H * 0.18);
+  const label = new THREE.Mesh(new THREE.CylinderGeometry(bulge(labelY) + 0.03, bulge(labelY) + 0.03, labelH, 24, 1, true, -0.45, 0.9), new THREE.MeshBasicMaterial({ map: lt, transparent: true, opacity: 0.62, depthWrite: false }));
+  label.position.y = labelY; label.renderOrder = 5; sceneRoot.add(label);
+  // ガラスのつや
+  for (const [a, w, o] of [[-0.62, 0.2, 0.42], [-0.42, 0.07, 0.3], [0.7, 0.1, 0.22]]) {
+    const hl = new THREE.Mesh(new THREE.PlaneGeometry(w, H * 0.7), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: o, depthWrite: false }));
+    hl.position.set(Math.sin(a) * bulge(H * 0.5), H * 0.5, Math.cos(a) * bulge(H * 0.5)); hl.rotation.y = a; hl.renderOrder = 4; sceneRoot.add(hl);
+  }
+  // ふち取りの底とコースター（ふかふかクッション）
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(R + 0.14, R + 0.2, 0.25, 48), new THREE.MeshPhongMaterial({ color: 0xffd9e8, transparent: true, opacity: 0.7, shininess: 100 })); base.position.y = 0.125; base.renderOrder = 2; sceneRoot.add(base);
+  const cushion = new THREE.Mesh(new THREE.CylinderGeometry(R + 1.0, R + 1.1, 0.09, 48), new THREE.MeshLambertMaterial({ color: 0xffc9dc })); cushion.position.y = 0.045; sceneRoot.add(cushion);
+  const cushion2 = new THREE.Mesh(new THREE.TorusGeometry(R + 1.05, 0.05, 6, 48), new THREE.MeshLambertMaterial({ color: 0xffe9f1 })); cushion2.rotation.x = Math.PI / 2; cushion2.position.y = 0.09; sceneRoot.add(cushion2);
   // capacity line (100%)
   const capY = capacityHeight();
-  const cl = new THREE.Mesh(new THREE.TorusGeometry(R + 0.09, 0.025, 4, 64), new THREE.MeshBasicMaterial({ color: 0xff8a3d, transparent: true, opacity: 0.55 }));
+  const cl = new THREE.Mesh(new THREE.TorusGeometry(bulge(capY) + 0.02, 0.025, 4, 64), new THREE.MeshBasicMaterial({ color: 0xff8a3d, transparent: true, opacity: 0.55 }));
   cl.rotation.x = Math.PI / 2; cl.position.y = capY; cl.renderOrder = 3; sceneRoot.add(cl);
   // cat-ear bucket
   bucket = new THREE.Group();
