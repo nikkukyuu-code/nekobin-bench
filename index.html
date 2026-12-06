@@ -5,7 +5,7 @@
 <!--nk-autoupdate--><script>
 /* 自動更新: 新しい版が公開されたら、安全なとき（タイトル画面など・試合中でない）だけ自動で読み込み直す。記録(localStorage)には触れない。 */
 (function () {
-  var PAGE_LABEL = '2026-12-07 03:41:06';
+  var PAGE_LABEL = '2026-12-07 03:44:45';
   var URL = '/nekobin-bench/version.json', KEY = 'nkReloadFor:nekobin-bench-top', EVERY = 0;
   function safe() { try { return !!(true); } catch (e) { return false; } }
   var busy = false;
@@ -41,14 +41,40 @@
     pre { padding: 10px; overflow: auto; }
     table { border-collapse: collapse; width: 100%; font-size: 14px; } td, th { border: 1px solid #f0d2b0; padding: 4px 8px; text-align: left; }
     .ver { font-size: 12px; opacity: .7; }
+    a.secondary { display: inline-block; margin: 0 0 8px; padding: 8px 16px; color: #8a4a1a; font-weight: 800; text-decoration: none; }
+    a.secondary:hover { text-decoration: underline; }
+    .play-row { text-align: center; }
+    .save-banner { margin: 14px 0 4px; padding: 12px 14px; border-radius: 12px; border: 2px solid #e0561a; background: #fff4e6; color: #4a1a08; font-size: 0.9rem; line-height: 1.6; text-align: left; }
+    .save-banner strong { color: #b01830; }
+    .save-banner ul { margin: 6px 0 6px 1.2em; padding: 0; }
+    .save-banner li { margin: 2px 0; }
+    .save-banner .home-tip { margin: 8px 0; padding: 8px 10px; border-radius: 10px; border: 1px dashed #3a78c0; background: #eaf3ff; }
+    .save-banner .home-tip .ht-h { margin: 0 0 2px; font-weight: 900; color: #1d4f8f; }
+    .save-banner .home-tip ol { margin: 2px 0 4px 1.6em; padding: 0; }
+    .save-banner .home-tip li { margin: 1px 0; }
+    .save-banner .home-tip .ht-n { margin: 0; font-size: 0.9em; opacity: 0.92; }
+    .save-banner .home-tip a { color: inherit; font-weight: 900; }
+    footer { margin: 28px 0 0; padding-top: 16px; text-align: center; font-size: 13px; color: #8a4a1a; }
+    footer a { color: #8a4a1a; font-weight: 800; }
   </style>
 </head>
 <body>
 <main>
   <h1>ねこ瓶<span>ベンチ</span></h1>
   <p>1000種類のねこを、<b>猫出し</b>から注ぐ <b>3Dベンチマークゲーム</b>。猫出しは水面のすぐ上（ギリギリ）にあり、出口から出たねこはすぐに水面へ入って、魚のように最後まで泳ぎ続けます。泳ぐ範囲はPC版もモバイル版も同じで、横幅は猫出しの約3倍、奥行きは深くあります（水槽の壁は見えません）。制限時間60秒で、<b>注いだねこの数</b>を競います。画面がだいたい20fpsを切らない範囲で、ねこを一匹ずつ注ぎます。端末が速いほどたくさん注げます。</p>
-  <a class="play" href="./game/">▶ あそぶ</a>
-  <p class="ver">バージョン: <span id="ver">2026-12-07 03:41:06</span>（日本時間）</p>
+  <p class="play-row"><a class="play" href="./game/">▶ あそぶ</a>
+  <a class="secondary" href="https://nikkukyuu-code.github.io/">サイトトップ</a></p>
+  <div class="save-banner" role="note">
+    <strong>⚠ 記録（ランキング・自己ベスト・ニックネーム・図鑑・設定）はこの端末に保存されています。</strong>記録が消えることがあります：
+    <ul>
+      <li>iPhoneのSafariで<strong>7日くらい遊ばなかった</strong>とき</li>
+      <li>ブラウザの履歴やデータを消したとき</li>
+      <li>プライベートモードで遊んだとき</li>
+    </ul>
+    <div class="home-tip"><p class="ht-h">📱 iPhoneは「ホーム画面に追加」で消えにくくなります</p><ol><li>Safariで遊びたいページを開く</li><li>画面下の共有ボタン（四角に上矢印のマーク）を押す</li><li>「ホーム画面に追加」を選ぶ</li><li>ホーム画面のアイコンから遊ぶ</li></ol><p class="ht-n">※ホーム画面から開いたときはSafariとは記録が別になるので、最初にSafariで<a href="/transfer/">引き継ぎID</a>を発行し、ホーム画面から開いた方で「IDで復元」してください。</p></div>
+    スマホを買い替える前に<a href="/transfer/" style="color:inherit;font-weight:900">「引き継ぎ」</a>ボタンで<b>引き継ぎID</b>（8文字＋6けたの数字）を発行してメモしてください（ゲーム画面の「引き継ぎ」ボタンからも開けます）。新しいスマホでは同じページの「IDで復元」で記録を戻せます。
+  </div>
+  <p class="ver">バージョン: <span id="ver">2026-12-07 03:44:45</span>（日本時間）</p>
 
   <section>
     <h2>あそびかた</h2>
@@ -105,5 +131,12 @@
 /server/                  ランキングWorkerのソースとDBスキーマ・保護トリガー</pre>
   </section>
 </main>
+  <footer>
+    <a href="https://nikkukyuu-code.github.io/">サイトトップ</a>
+    ·
+    <a href="https://nikkukyuu-code.github.io/privacy.html">プライバシーポリシー</a>
+    ·
+    <a href="https://freegame-mugen.jp/cms/mt-cp.cgi?__mode=view&amp;blog_id=1&amp;id=13413" target="_blank" rel="noopener">フリーゲーム夢現</a>
+  </footer>
 </body>
 </html>
