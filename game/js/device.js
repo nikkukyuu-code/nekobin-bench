@@ -67,6 +67,34 @@ export async function detectDevice() {
   }
   return name.replace(/\s+/g, ' ').slice(0, 60);
 }
-export function isMobileLike() {
-  return (navigator.maxTouchPoints > 0 && Math.min(screen.width, screen.height) < 820) || /Android|iPhone|iPad/.test(navigator.userAgent);
+export const RANK_LOCK_MSG = 'この端末ではランキング登録されません（PCはPC版、スマホはモバイル版で登録できます）';
+
+function isIpadLike() {
+  const ua = navigator.userAgent || '';
+  if (/iPad/.test(ua)) return true;
+  // iPadOS 13+ often sends a desktop Macintosh UA; touch points reveal the tablet.
+  if (/Macintosh/.test(ua) && (navigator.maxTouchPoints || 0) > 1) return true;
+  return false;
 }
+
+/** 'mobile' (phone/tablet) or 'pc' (desktop). Used for ranking eligibility. */
+export function deviceClass() {
+  try {
+    const uad = navigator.userAgentData;
+    if (uad && typeof uad.mobile === 'boolean') {
+      if (uad.mobile) return 'mobile';
+      if (isIpadLike()) return 'mobile';
+      return 'pc';
+    }
+  } catch (_) {}
+  const ua = navigator.userAgent || '';
+  if (/Android|iPhone|iPod/.test(ua)) return 'mobile';
+  if (isIpadLike()) return 'mobile';
+  try {
+    if (window.matchMedia && matchMedia('(pointer: coarse)').matches && matchMedia('(hover: none)').matches) return 'mobile';
+  } catch (_) {}
+  return 'pc';
+}
+
+export function isMobileLike() { return deviceClass() === 'mobile'; }
+export function canRankMode(mode) { return mode === deviceClass(); }

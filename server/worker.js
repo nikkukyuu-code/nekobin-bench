@@ -36,6 +36,33 @@ function cleanDevice(s) {
   let n = String(s == null ? '' : s).normalize('NFKC').replace(/[\u0000-\u001f\u007f<>&"'`\\]/g, '').replace(/\s+/g, ' ').trim();
   return [...n].slice(0, 60).join('') || '不明な端末';
 }
+
+// Classify the request as 'mobile' | 'pc' | null.
+// null = uncertain (e.g. Macintosh UA that may be an iPad sending a desktop UA).
+// When uncertain, do NOT reject — prefer not to block a real phone/tablet playing モバイル版.
+function requestDeviceClass(req) {
+  const ch = (req.headers.get('Sec-CH-UA-Mobile') || '').trim();
+  const ua = req.headers.get('User-Agent') || '';
+  if (/iPad/i.test(ua) || /iPhone|iPod/i.test(ua) || /Android/i.test(ua) || /Windows Phone|webOS|BlackBerry|Mobile/i.test(ua)) return 'mobile';
+  if (ch === '?1') return 'mobile';
+  if (ch === '?0') {
+    // Desktop UA-CH, but Macintosh may still be iPadOS — leave uncertain.
+    if (/Macintosh/i.test(ua)) return null;
+    return 'pc';
+  }
+  if (/Windows NT|Win64|WOW64|CrOS|Linux x86_64|Linux i686/i.test(ua) && !/Android|iPhone|Mobile/i.test(ua)) return 'pc';
+  if (/Macintosh/i.test(ua)) return null;
+  return null;
+}
+function rejectModeMismatch(req, mode) {
+  const dev = requestDeviceClass(req);
+  if (!dev) return null;
+  if (dev !== mode) {
+    return err(req, 'device', 'この端末ではランキング登録されません（PCはPC版、スマホはモバイル版で登録できます）');
+  }
+  return null;
+}
+
 async function auth(env, id, secret) {
   if (typeof id !== 'string' || typeof secret !== 'string' || id.length > 64 || secret.length > 128) return null;
   const row = await env.DB.prepare(`SELECT id, nickname, secret_hash FROM ${T.players} WHERE id = ?`).bind(id).first();
@@ -102,6 +129,7 @@ export default {
       if (path === '/run/start' && req.method === 'POST') {
         const b = await body(req);
         if (!MODES[b.mode]) return err(req, 'mode', 'モードが不正です');
+        const blocked = rejectModeMismatch(req, b.mode); if (blocked) return blocked;
         const p = await auth(env, b.id, b.secret); if (!p) return err(req, 'auth', '認証に失敗しました', 401);
         const cp = await env.DB.prepare(`SELECT COUNT(*) c FROM ${T.tokens} WHERE player_id = ? AND issued_at > ?`).bind(p.id, now - 3600e3).first();
         const ci = await env.DB.prepare(`SELECT COUNT(*) c FROM ${T.tokens} WHERE ip = ? AND issued_at > ?`).bind(ip, now - 3600e3).first();
@@ -116,6 +144,7 @@ export default {
         if (typeof b.token !== 'string' || b.token.length > 64) return err(req, 'token', 'トークンが不正です');
         const t = await env.DB.prepare(`SELECT * FROM ${T.tokens} WHERE token = ?`).bind(b.token).first();
         if (!t || t.player_id !== p.id) return err(req, 'token', 'トークンが不正です');
+        const blocked = rejectModeMismatch(req, t.mode); if (blocked) return blocked;
         if (t.used_at) return err(req, 'used', 'この記録は登録済みです', 409);
         const age = now - t.issued_at;
         if (age < MIN_RUN_MS) return err(req, 'early', '記録が早すぎます');

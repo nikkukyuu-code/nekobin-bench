@@ -6,10 +6,10 @@ html, body { margin: 0; height: 100%; overflow: hidden; font-family: "Hiragino M
 button { font: inherit; color: inherit; cursor: pointer; }
 .screen { position: fixed; inset: 0; display: none; z-index: 10; pointer-events: none; }
 .screen.active { display: block; }
-#screen-title.active, #screen-ranking.active { display: flex; align-items: center; justify-content: center; padding: 14px; pointer-events: auto; background: rgba(8, 40, 64, .22); }
-.title-card { position: relative; width: min(560px, 100%); max-height: 100%; overflow: auto; background: var(--card); border-radius: 28px; padding: 22px 20px 16px; text-align: center; box-shadow: 0 12px 40px rgba(160, 90, 30, .25); border: 3px solid #ffe0bd; }
+#screen-title.active, #screen-ranking.active { display: flex; align-items: safe center; justify-content: safe center; padding: max(10px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left)); pointer-events: auto; background: rgba(8, 40, 64, .22); }
+.title-card { position: relative; width: min(560px, 100%); max-height: 100%; min-height: 0; overflow: auto; overscroll-behavior: contain; background: var(--card); border-radius: 28px; padding: 22px 20px 16px; text-align: center; box-shadow: 0 12px 40px rgba(160, 90, 30, .25); border: 3px solid #ffe0bd; }
 .kicker { margin: 0; color: var(--or); font-weight: 800; letter-spacing: .1em; font-size: 13px; }
-h1 { margin: 2px 0 6px; font-size: clamp(34px, 9vw, 52px); letter-spacing: .04em; text-shadow: 0 3px 0 #ffd7ae; }
+h1 { margin: 2px 0 6px; font-size: clamp(28px, 7vw, 52px); letter-spacing: .02em; line-height: 1.15; text-shadow: 0 3px 0 #ffd7ae; overflow-wrap: anywhere; }
 h1 span { color: var(--or); }
 .lead { margin: 0 0 12px; font-size: 14px; line-height: 1.6; }
 .modes { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 12px; }
@@ -140,3 +140,28 @@ dt { opacity: .7; } dd { margin: 0; font-weight: 700; word-break: break-all; }
 .hub-link { display: inline-flex; align-items: center; justify-content: center; padding: 6px 12px; border-radius: 999px; border: 2px solid #f0c89c; background: #fff; color: #4a2c17; text-decoration: none; font-weight: 700; font-size: 13px; font-family: inherit; cursor: pointer; }
 .hub-link:hover { filter: brightness(1.04); }
 .hub-link:active { transform: scale(0.98); }
+.title-head { position: sticky; top: -1px; z-index: 4; background: var(--card); padding: 2px 0 4px; }
+.title-card > .ver { position: sticky; bottom: -1px; z-index: 4; background: var(--card); margin: 8px 0 0; padding: 6px 0 2px; }
+.rank-rule { margin: 0 0 8px; font-size: 12px; line-height: 1.55; text-align: left; color: #4a2c17; background: #fff8ef; border: 2px solid #f0c89c; border-radius: 14px; padding: 8px 10px; }
+.rank-hint, .rank-lock { display: block; margin: 6px 0 0; font-size: 11px; line-height: 1.45; font-weight: 800; color: #b01830; text-align: center; }
+.rank-hint[hidden], .rank-lock[hidden] { display: none; }
+.mode-card .rank-lock { margin-top: 6px; padding: 0 4px; }
+@media (max-height: 820px) {
+  .title-card { padding: 12px 14px 10px; }
+  h1 { font-size: clamp(26px, 6.2vw, 40px); margin: 0 0 2px; }
+  .lead { margin: 0 0 8px; font-size: 13px; }
+  .fps-rule { margin: 0 0 8px; font-size: 12px; padding: 6px 8px; }
+  .mode-card { padding: 8px 4px; }
+  .big-btn { padding: 12px; font-size: 18px; }
+}
+@media (max-height: 500px) {
+  .title-card { padding: 8px 12px 6px; border-radius: 18px; }
+  .kicker { font-size: 11px; }
+  h1 { font-size: clamp(22px, 7vh, 32px); }
+  .lead { font-size: 12px; margin-bottom: 4px; }
+  .fps-rule, .rank-rule { font-size: 11px; margin-bottom: 4px; padding: 5px 8px; }
+  .mode-card { padding: 4px 4px; }
+  .mode-card .mc-ico { font-size: 20px; }
+  .save-notice { max-height: 5.2em; overflow: auto; margin-bottom: 6px; }
+  .btn-transfer { margin: 6px 0 6px; padding: 6px 10px; }
+}

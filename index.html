@@ -5,7 +5,7 @@
 <!--nk-autoupdate--><script>
 /* 自動更新: 新しい版が公開されたら、安全なとき（タイトル画面など・試合中でない）だけ自動で読み込み直す。記録(localStorage)には触れない。 */
 (function () {
-  var PAGE_LABEL = '2026-12-07 03:49:48';
+  var PAGE_LABEL = '2026-12-07 04:12:25';
   var URL = '/nekobin-bench/version.json', KEY = 'nkReloadFor:nekobin-bench-top', EVERY = 0;
   function safe() { try { return !!(true); } catch (e) { return false; } }
   var busy = false;
@@ -32,8 +32,8 @@
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22%3E%3Ctext y=%22.9em%22 font-size=%2290%22%3E%F0%9F%90%B1%3C/text%3E%3C/svg%3E" />
   <style>
     body { margin: 0; font-family: "Hiragino Maru Gothic ProN", "Hiragino Sans", "Noto Sans JP", system-ui, sans-serif; color: #4a2c17; background: linear-gradient(180deg, #fff8ee, #ffe6c7); line-height: 1.75; }
-    main { max-width: 760px; margin: 0 auto; padding: 24px 16px 60px; }
-    h1 { font-size: 34px; margin: 6px 0; } h1 span { color: #ff8a3d; }
+    main { max-width: 760px; margin: 0 auto; padding: max(24px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) 60px max(16px, env(safe-area-inset-left)); }
+    h1 { font-size: clamp(26px, 7vw, 34px); line-height: 1.2; margin: 6px 0; overflow-wrap: anywhere; } h1 span { color: #ff8a3d; }
     .play { display: block; text-align: center; margin: 18px 0; padding: 16px; font-size: 22px; font-weight: 800; color: #fff; text-decoration: none; border-radius: 999px; background: linear-gradient(180deg, #ffa25a, #ff7a2a); box-shadow: 0 5px 0 #d65f17; }
     section { background: rgba(255, 255, 255, .8); border-radius: 18px; padding: 12px 18px; margin: 14px 0; border: 2px solid #ffe0bd; }
     h2 { font-size: 19px; margin: 6px 0; }
@@ -61,6 +61,7 @@
 <body>
 <main>
   <h1>ねこ瓶<span>ベンチ</span></h1>
+  <p class="ver">バージョン: <span id="ver">2026-12-07 04:12:25</span>（日本時間）</p>
   <p>1000種類のねこを、<b>猫出し</b>から注ぐ <b>3Dベンチマークゲーム</b>。猫出しは水面のすぐ上（ギリギリ）にあり、出口から出たねこはすぐに水面へ入って、魚のように最後まで泳ぎ続けます。泳ぐ範囲はPC版もモバイル版も同じで、横幅は猫出しの約3倍、奥行きは深くあります（水槽の壁は見えません）。制限時間60秒で、<b>注いだねこの数</b>を競います。画面がだいたい20fpsを切らない範囲で、ねこを一匹ずつ注ぎます。端末が速いほどたくさん注げます。</p>
   <p class="play-row"><a class="play" href="./game/">▶ あそぶ</a>
   <a class="secondary" href="https://nikkukyuu-code.github.io/">サイトトップ</a></p>
@@ -74,7 +75,6 @@
     <div class="home-tip"><p class="ht-h">📱 iPhoneは「ホーム画面に追加」で消えにくくなります</p><ol><li>Safariで遊びたいページを開く</li><li>画面下の共有ボタン（四角に上矢印のマーク）を押す</li><li>「ホーム画面に追加」を選ぶ</li><li>ホーム画面のアイコンから遊ぶ</li></ol><p class="ht-n">※ホーム画面から開いたときはSafariとは記録が別になるので、最初にSafariで<a href="/transfer/">引き継ぎID</a>を発行し、ホーム画面から開いた方で「IDで復元」してください。</p></div>
     スマホを買い替える前に<a href="/transfer/" style="color:inherit;font-weight:900">「引き継ぎ」</a>ボタンで<b>引き継ぎID</b>（8文字＋6けたの数字）を発行してメモしてください（ゲーム画面の「引き継ぎ」ボタンからも開けます）。新しいスマホでは同じページの「IDで復元」で記録を戻せます。
   </div>
-  <p class="ver">バージョン: <span id="ver">2026-12-07 03:49:48</span>（日本時間）</p>
 
   <section>
     <h2>あそびかた</h2>
@@ -82,6 +82,7 @@
       <li>「PC版」か「モバイル版」を選んでスタート。3・2・1・START のあと、ねこが自動で注がれます（自動注ぎは最初からON）。プレイ中やカウントダウン中は、下の「戻る」でタイトルに戻れます（その回の記録は残りません）。</li>
       <li><b>猫出し</b>はドラッグ / スワイプ（PCは ←→ / A・D キーも）で左右に動かせます。猫出しは水面のすぐ上（ギリギリ）にあり、底の出口からねこが一匹ずつ空中に出て、すぐに水面へ入ります。水に入ったあとねこは積もらず、奥行きのある水の中をずっと泳ぎます。猫出しは泳ぐ範囲の横いっぱいに動かせます。</li>
       <li>60秒で注いだねこの数がスコアです。自己ベストを超えると派手にお祝いします。スコアは、<b>画面を20fpsでなめらかに保てる範囲で、その端末が何匹注げたか</b>を表します（出る数の最大は、PC版は1秒に約300匹＝約3ミリ秒に1匹、モバイル版は1秒に約75匹＝約13ミリ秒に1匹です。PC版とモバイル版のランキングは別々です）。</li>
+      <li><b>ランキングに登録できるのは、パソコンでPC版を遊んだときと、スマートフォン（またはタブレット）でモバイル版を遊んだときだけです。</b>パソコンでモバイル版を遊んだり、スマホでPC版を遊んだりしてもプレイ自体はできますが、その記録はランキングに登録されません。自己ベスト（この端末の記録）は、どの組み合わせでも更新されます。</li>
       <li>ねこは全1000種類（模様10 × 毛色10 × アクセサリー10）。表情18種（水中用）・体のポーズ30種がランダムに付きます。出会った種類は図鑑（X/1000種）に記録されます。</li>
     </ul>
   </section>
@@ -107,6 +108,7 @@
     <h2>ランキング</h2>
     <ul>
       <li>モバイル版 / PC版で別々のランキング（歴代・今日）。端末名は自動判定（Android Chrome は機種名、iPhone は画面サイズから機種系統、PC/Mac は OS と GPU）。</li>
+      <li>登録できるのは、<b>パソコン→PC版</b>、<b>スマートフォン／タブレット→モバイル版</b>の組み合わせだけです。違う組み合わせで遊んでも記録はランキングに載りません（この端末の自己ベストは残ります）。</li>
       <li>ニックネームは「トリックハウスバトル」「スペーストリックバトル」と同じ仕組み（最大12文字、重複時は数字を付加、ランキング画面で変更）。同じサイトの他のゲームのニックネームがあれば最初の名前に使います。</li>
       <li>サーバー: Cloudflare Worker <code>neko-bench-ranking</code>（テスト用 <code>neko-bench-ranking-test</code>）。記録は削除・改ざんできないようデータベースで保護し、毎日バックアップしています。</li>
     </ul>

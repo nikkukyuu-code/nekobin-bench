@@ -72,7 +72,7 @@ function savePending(a) { lsSet(K_PENDING, JSON.stringify(a.slice(-5))); }
 export async function submitRun(rec) {
   const me = rankIdentity();
   const r = await api('/run/submit', { body: { id: me.id, secret: me.secret, ...rec } });
-  if (!r.ok && (r.offline || r.status >= 500 || r.status === 429)) { const p = pending(); p.push({ ...rec, t: Date.now() }); savePending(p); }
+  if (!r.ok && r.error !== 'device' && (r.offline || r.status >= 500 || r.status === 429)) { const p = pending(); p.push({ ...rec, t: Date.now() }); savePending(p); }
   return r;
 }
 export async function retryPending() {

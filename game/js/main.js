@@ -1,15 +1,15 @@
 // ねこ瓶ベンチ — 3D ねこ注ぎベンチマーク (three.js 描画 + 猫出しからの落下と水中の泳ぎを Web Worker で計算)
 import * as THREE from './vendor/three.module.min.js';
-import { catKind, catFace, catMotion, catPhase, catScale, OPEN_R, OPEN_Y, SKY_PAD, bucketYOf, worldDims, oceanSurface, SWIM_TYPES, swimTypeOf } from './physics-core.js?v=20261207034948';
-import { buildUnderwater, U as WU } from './underwater.js?v=20261207034948';
-import { createQuality, parseForcedTier, TIERS } from './quality.js?v=20261207034948';
-import { createPost } from './post.js?v=20261207034948';
-import { BUILD_TIME } from './version.js?v=20261207034948';
-import { kindInfo, makeFaceAtlas, makeCatGeometry, makeCatMaterial, FACES, MOTIONS, POSES, catPose } from './cats.js?v=20261207034948';
-import * as fx from './fx.js?v=20261207034948';
-import { detectDevice, isMobileLike } from './device.js?v=20261207034948';
-import * as rank from './rank.js?v=20261207034948';
-import { createPace, PACE_TARGET, PACE_FLOOR, rateMaxOf } from './pace.js?v=20261207034948';
+import { catKind, catFace, catMotion, catPhase, catScale, OPEN_R, OPEN_Y, SKY_PAD, bucketYOf, worldDims, oceanSurface, SWIM_TYPES, swimTypeOf } from './physics-core.js?v=20261207041225';
+import { buildUnderwater, U as WU } from './underwater.js?v=20261207041225';
+import { createQuality, parseForcedTier, TIERS } from './quality.js?v=20261207041225';
+import { createPost } from './post.js?v=20261207041225';
+import { BUILD_TIME } from './version.js?v=20261207041225';
+import { kindInfo, makeFaceAtlas, makeCatGeometry, makeCatMaterial, FACES, MOTIONS, POSES, catPose } from './cats.js?v=20261207041225';
+import * as fx from './fx.js?v=20261207041225';
+import { detectDevice, isMobileLike, deviceClass, canRankMode, RANK_LOCK_MSG } from './device.js?v=20261207041225';
+import * as rank from './rank.js?v=20261207041225';
+import { createPace, PACE_TARGET, PACE_FLOOR, rateMaxOf } from './pace.js?v=20261207041225';
 
 const $ = (id) => document.getElementById(id);
 const RUN_SEC = 60;
@@ -221,7 +221,7 @@ let fpsSamples = 0, fpsSum = 0, deviceName = '判定中…', lastTick = 0, newKi
 detectDevice().then((d) => { deviceName = d; $('device-name').textContent = d; });
 
 /* ---------- physics worker ---------- */
-const worker = new Worker(new URL('./physics-worker.js?v=20261207034948', import.meta.url), { type: 'module' });
+const worker = new Worker(new URL('./physics-worker.js?v=20261207041225', import.meta.url), { type: 'module' });
 let physReady = false, physVersion = '';
 function postW(m, tr) { worker.postMessage(m, tr || []); }
 worker.onerror = (e) => { console.error('physics worker error', e.message || e); };
@@ -434,10 +434,18 @@ function rateRuleText(mode) {
 function applyPaceMode() { pace.setMode(curMode); }
 function refreshTitle() {
   applyPaceMode();
-  for (const m of ['mobile', 'pc']) { $('best-' + m).textContent = (bests[m] || 0) + '匹'; $('card-' + m).classList.toggle('sel', m === curMode); }
+  const cls = deviceClass();
+  for (const m of ['mobile', 'pc']) {
+    $('best-' + m).textContent = (bests[m] || 0) + '匹';
+    $('card-' + m).classList.toggle('sel', m === curMode);
+    const lock = $('lock-' + m);
+    if (lock) lock.hidden = (m === cls);
+  }
   $('btn-start').textContent = MODES[curMode].label + 'でスタート';
   $('dex-title').textContent = `${dexCount}/1000種`;
   const rule = $('fps-rule'); if (rule) rule.textContent = rateRuleText(curMode);
+  const hint = $('rank-hint');
+  if (hint) hint.hidden = canRankMode(curMode);
 }
 for (const m of ['mobile', 'pc']) $('card-' + m).addEventListener('click', () => { curMode = m; lsSet(K_MODE, m); refreshTitle(); });
 $('btn-start').addEventListener('click', () => { fx.unlockAudio(); startCountdown(); });
@@ -493,7 +501,9 @@ function startCountdown() {
   if (!autoPour) toggleAuto();
   updateHud(RUN_SEC);
   setBackVisible(true);
-  rank.startRun(curMode).then((r) => { if (r && r.ok && (state === 'count' || state === 'run')) token = r.token; else if (state === 'title') token = null; });
+  if (canRankMode(curMode)) {
+    rank.startRun(curMode).then((r) => { if (r && r.ok && (state === 'count' || state === 'run')) token = r.token; else if (state === 'title') token = null; });
+  }
   clearCountdown();
   const cd = $('countdown'); cd.classList.add('show');
   cd.innerHTML = '<div class="cd-wrap"><span class="cd-num">3</span><span class="cd-hint">20fpsを守って、一匹ずつ注ぐよ</span></div>';
@@ -555,11 +565,16 @@ async function finishRun() {
   if ($('r-fps-note')) $('r-fps-note').textContent = curMode === 'pc' ? '画面が20fpsを切らない範囲で、一匹ずつ注いだ数です（最速は約300匹/秒＝約3ミリ秒に1匹）' : '画面が20fpsを切らない範囲で、一匹ずつ注いだ数です（最速は約75匹/秒＝約13ミリ秒に1匹）';
   $('r-mode').textContent = M.label; $('r-best').textContent = Math.max(score, prevBest) + '匹';
   $('r-new').classList.toggle('show', isNew && score > 0);
-  $('r-rank').textContent = 'ランキングに登録中…';
+  if (!canRankMode(curMode)) {
+    $('r-rank').textContent = RANK_LOCK_MSG;
+  } else {
+    $('r-rank').textContent = 'ランキングに登録中…';
+  }
   setTimeout(() => {
     $('result').classList.add('show');
     if (isNew && score > 0) { fx.fanfare(); fx.fireworks(6); fx.confetti(140, innerWidth / 2, innerHeight * 0.25, 1.3); }
   }, 1200);
+  if (!canRankMode(curMode)) return;
   if (!token) { $('r-rank').textContent = 'ランキングサーバーに接続できなかったため登録できませんでした'; return; }
   const r = await rank.submitRun({ token, score, kinds, fps: avgFps, device: deviceName });
   if (r.ok) { $('r-rank').textContent = `ランキング登録完了！ ${M.label} 歴代 ${r.rank ? r.rank + '位' : '-'}（${r.total}人中）${r.best ? ' 🏅自己ベスト' : ''}`; }
@@ -735,7 +750,7 @@ buildWorld(curMode, true); refreshTitle(); show('screen-title');
   resize();
 })();
 requestAnimationFrame(loop);
-window.__nb = { get state() { return state; }, get poured() { return poured; }, get cats() { return snapN; }, get hi() { return catsHi ? catsHi.count : 0; }, get lo() { return catsLo ? catsLo.count : 0; }, get rate() { return catsPerSec; }, get sps() { return stepsPerSec; }, get ticks() { return totalSteps; }, get waterY() { return waterY; }, perf, get bucketRot() { return bucketRot; }, get device() { return deviceName; }, get token() { return token; }, kindInfo, get camera() { return camera; }, get scene() { return scene; }, hideWater() { if (aq) aq.hideWater(); }, get dims() { return { hx: M.hx, hz: M.hz, H: M.H, bx: M.bx, zNear: M.zNear, zFar: M.zFar, width: M.hx * 2, depth: (M.zNear ?? 0) - (M.zFar ?? 0), surface: oceanSurface(M.H), bucketY: bucketYOf(M.H), openY: bucketYOf(M.H) + OPEN_Y, hi: M.hi }; }, poseOf: catPose, poses: POSES, posePreview, get fps() { return fpsTrue; }, get fpsSmooth() { return pace.fpsSmooth; }, get fpsMin() { return pace.fpsMin; }, get rafN() { return rafN; }, get rendN() { return rendN; }, get interval() { return pace.interval; }, get rateMax() { return pace.rateMax; }, get protecting() { return pace.protect; }, get paceLog() { return paceLog; }, get longTasks() { return longTasks; }, swimTypes: SWIM_TYPES.map((t) => t.name), swimTypeOf, get catPose() { return snapPending; }, get falling() { return fallingNow; }, get liveCap() { return pace.liveCap; }, get resScale() { return resScale; }, get pixelRatio() { return lastPr; }, poke(m) { postW(m); }, holdPace(interval, liveCap) { paceHold = { interval, liveCap }; postW({ t: 'pace', interval, liveCap }); }, releasePace() { paceHold = null; } };
+window.__nb = { get state() { return state; }, get deviceClass() { return deviceClass(); }, get canRank() { return canRankMode(curMode); }, get mode() { return curMode; }, get poured() { return poured; }, get cats() { return snapN; }, get hi() { return catsHi ? catsHi.count : 0; }, get lo() { return catsLo ? catsLo.count : 0; }, get rate() { return catsPerSec; }, get sps() { return stepsPerSec; }, get ticks() { return totalSteps; }, get waterY() { return waterY; }, perf, get bucketRot() { return bucketRot; }, get device() { return deviceName; }, get token() { return token; }, kindInfo, get camera() { return camera; }, get scene() { return scene; }, hideWater() { if (aq) aq.hideWater(); }, get dims() { return { hx: M.hx, hz: M.hz, H: M.H, bx: M.bx, zNear: M.zNear, zFar: M.zFar, width: M.hx * 2, depth: (M.zNear ?? 0) - (M.zFar ?? 0), surface: oceanSurface(M.H), bucketY: bucketYOf(M.H), openY: bucketYOf(M.H) + OPEN_Y, hi: M.hi }; }, poseOf: catPose, poses: POSES, posePreview, get fps() { return fpsTrue; }, get fpsSmooth() { return pace.fpsSmooth; }, get fpsMin() { return pace.fpsMin; }, get rafN() { return rafN; }, get rendN() { return rendN; }, get interval() { return pace.interval; }, get rateMax() { return pace.rateMax; }, get protecting() { return pace.protect; }, get paceLog() { return paceLog; }, get longTasks() { return longTasks; }, swimTypes: SWIM_TYPES.map((t) => t.name), swimTypeOf, get catPose() { return snapPending; }, get falling() { return fallingNow; }, get liveCap() { return pace.liveCap; }, get resScale() { return resScale; }, get pixelRatio() { return lastPr; }, poke(m) { postW(m); }, holdPace(interval, liveCap) { paceHold = { interval, liveCap }; postW({ t: 'pace', interval, liveCap }); }, releasePace() { paceHold = null; } };
 
 Object.defineProperties(window.__nb, Object.getOwnPropertyDescriptors({
   get tier() { return TIERS.indexOf(qcfg); }, get tierLabel() { return qcfg.label; }, get qAuto() { return quality.auto; },
