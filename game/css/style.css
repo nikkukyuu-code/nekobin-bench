@@ -1,8 +1,8 @@
 :root { --or: #ff8a3d; --or2: #ffb066; --cream: #fff6ea; --ink: #4a2c17; --card: rgba(255, 251, 244, .92); }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html, body { margin: 0; height: 100%; overflow: hidden; font-family: "Hiragino Maru Gothic ProN", "Rounded Mplus 1c", "M PLUS Rounded 1c", "Hiragino Sans", "Noto Sans JP", system-ui, sans-serif; color: var(--ink); background: radial-gradient(ellipse at 50% 0%, #7ecce8 0%, #1a6a96 45%, #07304a 100%); }
-#c { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; touch-action: none; }
-#fx { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; z-index: 30; }
+#c { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; transform: translateZ(0); }
+#fx { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 30; }
 button { font: inherit; color: inherit; cursor: pointer; }
 .screen { position: fixed; inset: 0; display: none; z-index: 10; pointer-events: none; }
 .screen.active { display: block; }

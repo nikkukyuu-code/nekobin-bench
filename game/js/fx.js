@@ -33,7 +33,7 @@ export function whistle() { tone(1500, 0.7, { type: 'sine', vol: 0.12, slide: 0.
 const COLS = ['#ff6b6b', '#ffb347', '#ffd93d', '#6bcB77', '#4d96ff', '#c77dff', '#ff8fab'];
 let cv, g, parts = [], running = false;
 const MAX = 260;
-export function initFx(canvas) { cv = canvas; g = cv.getContext('2d'); resize(); addEventListener('resize', resize); }
+export function initFx(canvas) { cv = canvas; g = cv.getContext('2d'); if (cv) cv.style.visibility = 'hidden'; resize(); addEventListener('resize', resize); }
 function resize() { if (!cv) return; const d = Math.min(devicePixelRatio || 1, 2); cv.width = innerWidth * d; cv.height = innerHeight * d; g.setTransform(d, 0, 0, d, 0, 0); }
 export function confetti(n = 80, x = innerWidth / 2, y = innerHeight * 0.3, spread = 1) {
   for (let i = 0; i < n && parts.length < MAX; i++) {
@@ -43,7 +43,7 @@ export function confetti(n = 80, x = innerWidth / 2, y = innerHeight * 0.3, spre
   start();
 }
 let fxTimers = [];
-export function clearFx() { for (const id of fxTimers) clearTimeout(id); fxTimers = []; parts = []; if (g) g.clearRect(0, 0, innerWidth, innerHeight); running = false; }
+export function clearFx() { for (const id of fxTimers) clearTimeout(id); fxTimers = []; parts = []; if (g) g.clearRect(0, 0, innerWidth, innerHeight); running = false; if (cv) cv.style.visibility = 'hidden'; }
 export function fireworks(bursts = 4) {
   for (let b = 0; b < bursts; b++) fxTimers.push(setTimeout(() => {
     const x = innerWidth * (0.2 + Math.random() * 0.6), y = innerHeight * (0.15 + Math.random() * 0.3), c = COLS[(Math.random() * COLS.length) | 0];
@@ -51,7 +51,7 @@ export function fireworks(bursts = 4) {
     tone(200 + Math.random() * 120, 0.35, { type: 'sawtooth', vol: 0.05, slide: 0.4 });
   }, b * 260));
 }
-function start() { if (!running) { running = true; requestAnimationFrame(step); } }
+function start() { if (!running) { running = true; if (cv) cv.style.visibility = 'visible'; requestAnimationFrame(step); } }
 function step() {
   g.clearRect(0, 0, innerWidth, innerHeight);
   parts = parts.filter((p) => p.life > 0 && p.y < innerHeight + 20);
@@ -62,5 +62,5 @@ function step() {
     else { g.save(); g.translate(p.x, p.y); g.rotate(p.r); g.fillRect(-p.w / 2, -p.h / 2, p.w, p.h * Math.abs(Math.cos(p.r * 2))); g.restore(); }
   }
   g.globalAlpha = 1;
-  if (parts.length) requestAnimationFrame(step); else { running = false; g.clearRect(0, 0, innerWidth, innerHeight); }
+  if (parts.length) requestAnimationFrame(step); else { running = false; g.clearRect(0, 0, innerWidth, innerHeight); if (cv) cv.style.visibility = 'hidden'; }
 }
