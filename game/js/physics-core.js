@@ -105,7 +105,7 @@ export function createSim(opt) {
   const nx = Math.ceil((2 * hx + 4) / CS) + 1, ny = Math.ceil((yTop + 1) / CS) + 1, nz = Math.ceil((zHi - zLo) / CS) + 1;
   const ncell = nx * ny * nz;
   const cellStart = new Int32Array(ncell + 1), cellCnt = new Int32Array(ncell);
-  let cap = 16384, n = 0; // 計測中は消さない。PC最速約150匹/秒×60秒でも足りる初期容量。足りなければ倍々で伸ばす。
+  let cap = 32768, n = 0; // 計測中は消さない。PC最速約300匹/秒×60秒でも足りる初期容量。足りなければ倍々で伸ばす。
   let px, py, pz, yaw, pit, rol, spd, omg, wph, tmr, stv, bsp, dep, age, sed, fwx, fwz, typ, air, sch, order, cellOf, pose, id;
   const alloc = (c, old) => {
     const f = (a) => { const b = new Float32Array(c); if (a) b.set(a.subarray(0, n)); return b; };

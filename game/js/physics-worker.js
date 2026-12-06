@@ -1,7 +1,7 @@
 // ねこ瓶ベンチ — 泳ぎ専用 Web Worker。描画とは別スレッドで、ねこの泳ぎを固定 1/60 秒ステップで計算する。
 // ねこは猫出しの出口から空中に出て水面まで落ちる。出す間隔はメインスレッドが測った描画FPSに合わせて送ってくる。
 // 計算が実時間に遅れそうなときはこちらでも間隔を広げる（動きがスローモーションにならないように）。
-import { createSim, catKind, DT } from './physics-core.js?v=20261207032034';
+import { createSim, catKind, DT } from './physics-core.js?v=20261207033242';
 
 const RUN_MS = 60000, SNAP_MS = 16;
 let sim = null, mode = 'idle'; // idle | demo | run | settle
@@ -30,11 +30,11 @@ function tick() {
       const nowS = performance.now();
       if (mode === 'run' && autoPour) {
         let spawned = 0;
-        // 1ステップで追いつける匹数。150匹/秒（間隔約6.67ms）でも足りるよう、約5ステップ分＋余裕。
-        const spawnMax = Math.max(16, Math.ceil((DT * 1000 * 5) / Math.max(1, pourInterval)) + 2);
+        // 1ステップで追いつける匹数。300匹/秒（間隔約3.33ms）でも足りるよう、約8ステップ分＋余裕。
+        const spawnMax = Math.max(32, Math.ceil((DT * 1000 * 8) / Math.max(1, pourInterval)) + 2);
         while (pourNext <= nowS && spawned < spawnMax) { const late = Math.max(0, (nowS - pourNext) / 1000); sim.pourOne(rnd, onRunCat, late); pourNext += pourInterval; spawned++; }
-        // 大きく遅れた分だけ捨てる（時間窓は速さに依らず約5ステップ＝約83ms）
-        if (pourNext < nowS - DT * 1000 * 5) pourNext = nowS;
+        // 大きく遅れた分だけ捨てる（時間窓は速さに依らず約8ステップ＝約133ms）
+        if (pourNext < nowS - DT * 1000 * 8) pourNext = nowS;
       } else if (mode === 'demo' && sim.count < 40 && t0 - demoT > 450) { demoT = t0; sim.pourOne(rnd, null); }
       const s0 = performance.now();
       sim.step(); spsWin++;
