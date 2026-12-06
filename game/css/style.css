@@ -57,6 +57,7 @@ h1 span { color: var(--or); }
 .hud-fpsbox.warn .hud-fps-bar i { background: #ffb020; }
 .hud-fpsbox.low .hud-fps-row b, .hud-fpsbox.low .hud-fps-hint { color: #e03636; }
 .hud-fpsbox.low .hud-fps-bar i { background: #ff5d5d; }
+.hud-q { font-size: 11px; font-weight: 800; margin-top: 3px; color: #2f6f9e; letter-spacing: .02em; }
 .hud-rate { font-size: 13px; font-weight: 800; margin-top: 4px; color: var(--or); }
 .hud-sps { font-size: 10px; opacity: .55; margin-top: 1px; }
 .r-fps-note { margin: 0 0 8px; font-size: 12px; line-height: 1.5; color: #b0501a; font-weight: 700; }

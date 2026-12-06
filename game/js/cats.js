@@ -1,6 +1,7 @@
 // ねこ瓶ベンチ — 1000 kinds of cats, 48 facial expressions, 30 land + 18 swim motions, 30 cute static poses (vertex shader).
 // Everything is drawn by ONE InstancedMesh + ONE ShaderMaterial so thousands of cats stay cheap.
 import * as THREE from './vendor/three.module.min.js';
+import { NOISE_GLSL, WATERFOG_GLSL, CAUSTIC_GLSL } from './waterlib.js?v=20261207013828';
 
 export const COLORS = [
   ['しろ', 0xf6f1ea], ['くろ', 0x2b2627], ['ちゃトラ', 0xe8963f], ['はいいろ', 0x9a9a9e], ['クリーム', 0xf2d6a2],
@@ -273,7 +274,7 @@ attribute vec4 aShape;  // ear, tail, width, phase
 attribute float aPose;  // 0..29 static cute pose (held while swimming or resting)
 attribute vec3 aWig;    // swim: tail-beat phase, amplitude, bend (turning)
 uniform float uTime; uniform float uAnimFrom;
-varying vec3 vN; varying vec3 vObj; varying vec3 vC1; varying vec3 vC2; varying vec3 vC3; varying vec2 vUv; varying float vPart; varying float vPat; varying float vFace; varying vec3 vView; varying float vFogDepth;
+varying vec3 vN; varying vec3 vObj; varying vec3 vC1; varying vec3 vC2; varying vec3 vC3; varying vec2 vUv; varying float vPart; varying float vPat; varying float vFace; varying vec3 vView; varying float vFogDepth; varying vec3 vWP; varying vec3 vNW;
 mat2 rot(float a){ float c=cos(a), s=sin(a); return mat2(c,-s,s,c); }
 float bit(float m, float b){ return mod(floor(m / b + 0.001), 2.0); }
 void main(){
@@ -475,18 +476,20 @@ void main(){
   vec4 mv = viewMatrix * wp;
   vN = normalize(normalMatrix * mat3(instanceMatrix) * n);
   vView = -mv.xyz;
+  vWP = wp.xyz; vNW = normalize(mat3(modelMatrix) * mat3(instanceMatrix) * n);
   vC1 = aCol1; vC2 = aCol2; vC3 = aCol3; vUv = uv; vPart = part; vPat = aParams.x; vFace = aParams.y;
   vFogDepth = -mv.z;
   gl_Position = projectionMatrix * mv;
 }`;
 const FRAG = /* glsl */`
 uniform sampler2D uFaces;
-uniform vec3 fogColor; uniform float fogNear; uniform float fogFar;
-varying vec3 vN; varying vec3 vObj; varying vec3 vC1; varying vec3 vC2; varying vec3 vC3; varying vec2 vUv; varying float vPart; varying float vPat; varying float vFace; varying vec3 vView; varying float vFogDepth;
+uniform vec3 fogColor; uniform float fogNear; uniform float fogFar; uniform float uTime; uniform float uQ; uniform float uOcean;
+varying vec3 vN; varying vec3 vObj; varying vec3 vC1; varying vec3 vC2; varying vec3 vC3; varying vec2 vUv; varying float vPart; varying float vPat; varying float vFace; varying vec3 vView; varying float vFogDepth; varying vec3 vWP; varying vec3 vNW;
 float h3(vec3 p){ p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
 float noise(vec3 x){ vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
   return mix(mix(mix(h3(i), h3(i + vec3(1,0,0)), f.x), mix(h3(i + vec3(0,1,0)), h3(i + vec3(1,1,0)), f.x), f.y),
              mix(mix(h3(i + vec3(0,0,1)), h3(i + vec3(1,0,1)), f.x), mix(h3(i + vec3(0,1,1)), h3(i + vec3(1,1,1)), f.x), f.y), f.z); }
+${WATERFOG_GLSL}${CAUSTIC_GLSL}
 void main(){
   vec3 W = vec3(0.97, 0.95, 0.92);
   vec3 p = vObj; vec3 col = vC1;
@@ -496,7 +499,12 @@ void main(){
     vec2 uv = (vec2(mod(f, 6.0), floor(f / 6.0)) + vec2(vUv.x, 1.0 - vUv.y)) / vec2(6.0, 8.0);
     vec4 t = texture2D(uFaces, vec2(uv.x, 1.0 - uv.y));
     if (t.a < 0.45) discard;
-    gl_FragColor = vec4(t.rgb, 1.0); gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, smoothstep(fogNear, fogFar, vFogDepth)); return;
+    float fdep = max(uOcean - vWP.y, 0.0);
+    vec3 fcol = t.rgb * (vWP.y < uOcean ? absorbK(fdep * 0.35) : vec3(1.0)) * 1.04;
+    gl_FragColor = vec4(mix(fcol, fogColor, smoothstep(fogNear, fogFar, vFogDepth)), 1.0);
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
+    return;
   }
   if (part <= 4) {
     bool paw = part == 4, tail = part == 3, ear = part == 2, head = part == 1;
@@ -521,27 +529,49 @@ void main(){
   else if (part == 9) { col = mix(vC3, W, step(0.5, fract(p.y * 7.0))); }
   else { col = vC3; }
   vec3 n = normalize(vN); vec3 v = normalize(vView);
+  vec3 nW = normalize(vNW);
+  if (uQ > 2.5 && part <= 4) { vec3 fn = vec3(noise(vObj * 31.0 + 1.7), noise(vObj * 38.0), noise(vObj * 27.0 + 4.1)) - 0.5; n = normalize(n + fn * 0.20); }
   vec3 L = normalize(vec3(0.4, 0.9, 0.55));
-  float wrap = max(dot(n, L) * 0.55 + 0.45, 0.0);
+  float ndl = dot(n, L);
+  float wrap = max(ndl * 0.55 + 0.45, 0.0);
   float hemi = 0.5 + 0.5 * n.y;
   float ao = 0.78 + 0.22 * smoothstep(-0.9, 0.15, p.y);
   if (part == 0) ao *= 0.82 + 0.18 * smoothstep(0.12, -0.25, p.y);
   if (part == 2) ao *= 0.88 + 0.12 * n.y;
+  float dep = max(uOcean - vWP.y, 0.0);
+  bool inW = vWP.y < uOcean;
+  vec3 ab = inW ? absorbK(dep * 0.35) : vec3(1.0);
+  vec3 sunC = vec3(1.0, 0.94, 0.82) * ab;
+  vec3 skyL = mix(vec3(0.50, 0.70, 0.76), vec3(0.92, 1.0, 1.0), clamp(0.5 + 0.5 * nW.y, 0.0, 1.0)) * ab;
   float rim = pow(1.0 - max(dot(n, v), 0.0), 2.4);
-  vec3 c = col * (0.22 + 0.28 * hemi + 0.72 * wrap) * ao + vec3(1.0, 0.93, 0.84) * rim * 0.3;
+  vec3 c = col * (skyL * (0.22 + 0.28 * hemi) + sunC * 0.72 * wrap) * ao;
+  c += mix(vec3(1.0, 0.93, 0.84), skyL, 0.35) * rim * 0.3;
+  if (uQ > 1.5 && part <= 4) { // 毛なみのつや（ふちの白っぽい光）と耳の透け
+    float sheen = pow(1.0 - max(dot(n, v), 0.0), 3.0);
+    c += mix(col, vec3(1.0), 0.4) * sheen * (0.10 + 0.22 * wrap) * ab;
+    if (part == 2) { float tr = pow(clamp(0.5 - 0.5 * ndl, 0.0, 1.0), 2.0); c += col * vec3(1.0, 0.50, 0.42) * tr * 0.30; }
+  }
+  if (uQ > 0.5 && inW) { // 水面から降ってくるゆれる光
+    vec3 cs = causticRGB(vWP.xz * 0.40 + vWP.y * 0.12, uTime * 0.55, uQ);
+    c += col * sunC * cs * clamp(nW.y * 0.7 + 0.3, 0.0, 1.0) * smoothstep(0.0, 0.5, dep) * 1.1 * ao;
+  }
   float spec = pow(max(dot(reflect(-L, n), v), 0.0), mix(20.0, 40.0, float(part >= 6))) * mix(0.11, 0.4, float(part >= 6));
+  if (uQ > 1.5 && part <= 4) spec += pow(max(dot(reflect(-L, n), v), 0.0), 90.0) * 0.12;
   if (vFace > 29.5) { c = mix(c, c * vec3(0.82, 0.95, 1.08), 0.28); spec += 0.08; }
-  gl_FragColor = vec4(c + spec, 1.0);
+  gl_FragColor = vec4(c + sunC * spec, 1.0);
   gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, smoothstep(fogNear, fogFar, vFogDepth));
+  #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }`;
 
-export function makeCatMaterial(faceTex) {
+export function makeCatMaterial(faceTex, shared) {
+  const sh = shared || {};
   return new THREE.ShaderMaterial({
     vertexShader: VERT, fragmentShader: FRAG,
     uniforms: {
       uTime: { value: 0 }, uAnimFrom: { value: 0 }, uFaces: { value: faceTex },
-      fogColor: { value: new THREE.Color(0x8fbdd8) }, fogNear: { value: 24 }, fogFar: { value: 70 },
+      fogColor: sh.fogColor || { value: new THREE.Color(0x8fbdd8) }, fogNear: sh.fogNear || { value: 24 }, fogFar: sh.fogFar || { value: 70 },
+      uQ: sh.uQ || { value: 3 }, uOcean: sh.uOcean || { value: 5.8 }, uShallow: sh.uShallow || { value: new THREE.Color(0x5fd2e4) }, uDeep: sh.uDeep || { value: new THREE.Color(0x1d6a9c) }, uWK: sh.uWK || { value: 0.42 },
     },
   });
 }

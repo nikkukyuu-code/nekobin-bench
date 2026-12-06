@@ -1,13 +1,15 @@
 // ねこ瓶ベンチ — 3D ねこ注ぎベンチマーク (three.js 描画 + 猫出しからの落下と水中の泳ぎを Web Worker で計算)
 import * as THREE from './vendor/three.module.min.js';
-import { catKind, catFace, catMotion, catPhase, catScale, OPEN_R, OPEN_Y, SKY_PAD, bucketYOf, worldDims, oceanSurface, SWIM_TYPES, swimTypeOf } from './physics-core.js?v=20261207010407';
-import { buildUnderwater } from './underwater.js?v=20261207010407';
-import { BUILD_TIME } from './version.js?v=20261207010407';
-import { kindInfo, makeFaceAtlas, makeCatGeometry, makeCatMaterial, FACES, MOTIONS, POSES, catPose } from './cats.js?v=20261207010407';
-import * as fx from './fx.js?v=20261207010407';
-import { detectDevice, isMobileLike } from './device.js?v=20261207010407';
-import * as rank from './rank.js?v=20261207010407';
-import { createPace, PACE_TARGET, PACE_FLOOR, INT_START } from './pace.js?v=20261207010407';
+import { catKind, catFace, catMotion, catPhase, catScale, OPEN_R, OPEN_Y, SKY_PAD, bucketYOf, worldDims, oceanSurface, SWIM_TYPES, swimTypeOf } from './physics-core.js?v=20261207013828';
+import { buildUnderwater, U as WU } from './underwater.js?v=20261207013828';
+import { createQuality, parseForcedTier, TIERS } from './quality.js?v=20261207013828';
+import { createPost } from './post.js?v=20261207013828';
+import { BUILD_TIME } from './version.js?v=20261207013828';
+import { kindInfo, makeFaceAtlas, makeCatGeometry, makeCatMaterial, FACES, MOTIONS, POSES, catPose } from './cats.js?v=20261207013828';
+import * as fx from './fx.js?v=20261207013828';
+import { detectDevice, isMobileLike } from './device.js?v=20261207013828';
+import * as rank from './rank.js?v=20261207013828';
+import { createPace, PACE_TARGET, PACE_FLOOR, INT_START } from './pace.js?v=20261207013828';
 
 const $ = (id) => document.getElementById(id);
 const RUN_SEC = 60;
@@ -19,8 +21,8 @@ const RUN_SEC = 60;
 // ・スコア＝60秒（実時間）で注いだ総数。
 // ・魚は出さない。水槽や充填％はない。猫出しは水面の上の空中にあり、出口と水面のあいだにすきまがある。
 const MODES = {
-  mobile: { key: 'mobile', label: 'モバイル版', sub: 'ミニねこ・スマホ最適化', r: 0.3, dpr: 2, hi: 120, pixBudget: 2.2e6 },
-  pc: { key: 'pc', label: 'PC版', sub: '超ミニねこ', r: 0.22, dpr: 1, hi: 80, pixBudget: 1.4e6 },
+  mobile: { key: 'mobile', label: 'モバイル版', sub: 'ミニねこ・スマホ最適化', r: 0.3, dpr: 2, hi: 220, pixBudget: 2.2e6 },
+  pc: { key: 'pc', label: 'PC版', sub: '超ミニねこ', r: 0.22, dpr: 1, hi: 220, pixBudget: 1.4e6 },
 };
 const MILESTONES = [100, 500, 1000, 2000, 3000, 5000, 10000, 20000, 30000, 50000, 75000, 100000, 150000, 200000, 300000, 500000, 1000000, 2000000, 5000000, 10000000];
 
@@ -43,16 +45,58 @@ $('ver').textContent = 'β版 ' + fmt.format(new Date(BUILD_TIME)).replace('T', 
 const canvas = $('c');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, powerPreference: 'high-performance', stencil: false, depth: true, preserveDrawingBuffer: false, failIfMajorPerformanceCaveat: false });
 renderer.setClearColor(0x87c6ef, 1);
-renderer.shadowMap.enabled = false; // 影の描画は毎フレームの追加パス。猫出しは空中・水底は遠いので、影なしにして軽くする
+// 画質：トーンマップは ACES。影は動かない岩・サンゴだけが落とすので、地形を作ったときに1回だけ描く（毎フレームのコストなし）。
+renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.0;
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap; renderer.shadowMap.autoUpdate = false;
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(38, 1, 0.1, 200);
-scene.add(new THREE.HemisphereLight(0xfff3d8, 0x0a3a58, 1.45));
-const sun = new THREE.DirectionalLight(0xfff2cc, 1.55); sun.position.set(3, 22, 6);
-sun.castShadow = false; scene.add(sun);
+const hemi = new THREE.HemisphereLight(0xdff2ff, 0x2a6f8a, 0.9); scene.add(hemi);
+const sun = new THREE.DirectionalLight(0xfff0d0, 2.6); sun.position.set(7, 20, 5);
+sun.castShadow = true; sun.shadow.bias = -0.003; sun.shadow.normalBias = 0.10; scene.add(sun); scene.add(sun.target);
 scene.environment = null;
 const faceTex = makeFaceAtlas();
 const catGeoHi = makeCatGeometry('hi'), catGeoLo = makeCatGeometry('lo');
-const catMat = makeCatMaterial(faceTex);
+const catMat = makeCatMaterial(faceTex, WU);
+/* ---------- 画質ティア（低・中・高・最高）：描画時間の余裕から自動で切りかえる ---------- */
+const MOBILE_DEV = isMobileLike();
+const QK = MOBILE_DEV ? 'mobile' : 'pc';
+const quality = createQuality({ mobile: MOBILE_DEV, forced: parseForcedTier() });
+let qcfg = TIERS[quality.tier];
+const post = createPost(renderer);
+const gl = renderer.getContext();
+const tqExt = gl.getExtension('EXT_disjoint_timer_query_webgl2');
+let useTimer = !!tqExt;
+const gpuT = { ms: 0, probeMs: 0, pending: [], cur: null, n: 0, probeAt: 0, kind: tqExt ? 'timer' : 'probe' };
+function gpuBegin() { if (useTimer && !gpuT.cur && gpuT.pending.length < 6) { try { const q = gl.createQuery(); gl.beginQuery(tqExt.TIME_ELAPSED_EXT, q); gpuT.cur = q; } catch (_) {} } }
+function gpuEnd() {
+  if (!useTimer) return;
+  try {
+    if (gpuT.cur) { gl.endQuery(tqExt.TIME_ELAPSED_EXT); gpuT.pending.push(gpuT.cur); gpuT.cur = null; }
+    const dis = gl.getParameter(tqExt.GPU_DISJOINT_EXT);
+    while (gpuT.pending.length) {
+      const q = gpuT.pending[0];
+      if (!gl.getQueryParameter(q, gl.QUERY_RESULT_AVAILABLE)) break;
+      gpuT.pending.shift(); const ns = gl.getQueryParameter(q, gl.QUERY_RESULT); gl.deleteQuery(q);
+      if (!dis && ns > 0) { gpuT.ms = ns / 1e6; gpuT.n++; }
+    }
+  } catch (_) {}
+}
+const tmpV = new THREE.Vector3(); let wlV = 0.5;
+function shadowSetup() {
+  const sh = sun.shadow, e = (M.hx || 4) + 8, hd = ((M.zNear ?? 3) - (M.zFar ?? -52)) / 2 + 6, zm = aq ? aq.zMid : -25;
+  sun.position.set(7, 20, zm + 5); sun.target.position.set(0, 0.3, zm); sun.target.updateMatrixWorld();
+  const sc = sh.camera; sc.left = -e; sc.right = e; sc.top = hd; sc.bottom = -hd; sc.near = 4; sc.far = 48; sc.updateProjectionMatrix();
+  const n = qcfg.shadow >= 1 ? 2048 : 1024;
+  if (sh.mapSize.x !== n) { if (sh.map) { sh.map.dispose(); sh.map = null; } sh.mapSize.set(n, n); }
+  renderer.shadowMap.needsUpdate = true;
+}
+function applyTier(t, first) {
+  quality.tier = t; qcfg = TIERS[t];
+  if (aq) aq.setTier(qcfg);
+  hemi.intensity = 0.9; renderer.toneMappingExposure = 1.0;
+  if (!first) { resize(); shadowSetup(); }
+}
+const hiActive = () => Math.min(M.hi, qcfg.hi[QK]);
 // 高ポリ（約1万ポリゴン）はカメラに近いねこ M.hi 匹。ほかは同じ形の軽量メッシュ。画面上の匹数には上限（liveCap）がある。
 
 /* ---------- world (rebuilt per mode) ---------- */
@@ -65,25 +109,26 @@ function buildWorld(mode, demo = false) {
   if (sceneRoot) { scene.remove(sceneRoot); sceneRoot.traverse((o) => { if (o.geometry && o.geometry !== catGeoHi && o.geometry !== catGeoLo) o.geometry.dispose(); }); }
   sceneRoot = new THREE.Group(); scene.add(sceneRoot);
   const { hx, hz, H } = M;
-  { const sc = sun.shadow.camera, e = hx + 5; sc.left = sc.bottom = -e; sc.right = sc.top = e; sc.far = 60; sc.updateProjectionMatrix(); }
   // 上は空、中ほどに水面、下は水中（砂・岩・海藻・光の筋・泡）。水槽も囲いもない。
   scene.background = new THREE.Color(0x87c6ef);
-  aq = buildUnderwater(sceneRoot, { hx, hz, H, r: M.r, zNear: M.zNear, zFar: M.zFar });
+  aq = buildUnderwater(sceneRoot, { hx, hz, H, r: M.r, zNear: M.zNear, zFar: M.zFar }, { renderer });
+  aq.setTier(qcfg); shadowSetup();
   waterY = oceanSurface(H);
   // 猫出し（ねこだけを出す。底の出口・傾き・左右操作はそのまま）
   bucket = new THREE.Group();
   const bm = new THREE.MeshStandardMaterial({ color: 0xff9a3c, roughness: 0.42, metalness: 0.08, side: THREE.DoubleSide });
   // 底が大きく開いたねこみみの猫出し。出口（半径 OPEN_R）からねこが一匹ずつ真下（猫出しの下向き）に出て、空中を落ちる。
   const prof = [[1.32, 0.5], [1.2, 0.1], [1.08, -0.42], [OPEN_R, OPEN_Y]].map(([x, y]) => new THREE.Vector2(x, y));
-  const pail = new THREE.Mesh(new THREE.LatheGeometry(prof, 64), bm); pail.castShadow = true; bucket.add(pail);
+  const pail = new THREE.Mesh(new THREE.LatheGeometry(prof, 64), bm); pail.castShadow = false; bucket.add(pail);
   const innerWall = new THREE.Mesh(new THREE.LatheGeometry(prof.map((v) => new THREE.Vector2(v.x * 0.97, v.y)), 64), new THREE.MeshStandardMaterial({ color: 0x8a4a1c, roughness: 0.7, side: THREE.BackSide })); bucket.add(innerWall);
-  const brim = new THREE.Mesh(new THREE.TorusGeometry(1.32, 0.08, 12, 48), new THREE.MeshStandardMaterial({ color: 0xffc27a, roughness: 0.35, metalness: 0.08 })); brim.rotation.x = Math.PI / 2; brim.position.y = 0.5; brim.castShadow = true; bucket.add(brim);
+  const brim = new THREE.Mesh(new THREE.TorusGeometry(1.32, 0.08, 12, 48), new THREE.MeshStandardMaterial({ color: 0xffc27a, roughness: 0.35, metalness: 0.08 })); brim.rotation.x = Math.PI / 2; brim.position.y = 0.5; brim.castShadow = false; bucket.add(brim);
   const lip = new THREE.Mesh(new THREE.TorusGeometry(OPEN_R, 0.07, 10, 40), new THREE.MeshStandardMaterial({ color: 0xffc0cb, roughness: 0.35 })); lip.rotation.x = Math.PI / 2; lip.position.y = OPEN_Y; bucket.add(lip);
-  for (const s of [-1, 1]) { const ear = new THREE.Mesh(new THREE.ConeGeometry(0.36, 0.62, 14), bm); ear.position.set(s * 0.86, 0.8, -0.1); ear.rotation.z = -s * 0.35; ear.castShadow = true; bucket.add(ear); const inner = new THREE.Mesh(new THREE.ConeGeometry(0.19, 0.36, 12), new THREE.MeshStandardMaterial({ color: 0xffc0cb, roughness: 0.5 })); inner.position.set(s * 0.86, 0.75, 0.06); inner.rotation.z = -s * 0.35; bucket.add(inner); }
+  for (const s of [-1, 1]) { const ear = new THREE.Mesh(new THREE.ConeGeometry(0.36, 0.62, 14), bm); ear.position.set(s * 0.86, 0.8, -0.1); ear.rotation.z = -s * 0.35; ear.castShadow = false; bucket.add(ear); const inner = new THREE.Mesh(new THREE.ConeGeometry(0.19, 0.36, 12), new THREE.MeshStandardMaterial({ color: 0xffc0cb, roughness: 0.5 })); inner.position.set(s * 0.86, 0.75, 0.06); inner.rotation.z = -s * 0.35; bucket.add(inner); }
   const fc = document.createElement('canvas'); fc.width = 128; fc.height = 64; const fg = fc.getContext('2d'); fg.strokeStyle = '#5a3116'; fg.lineWidth = 6; fg.lineCap = 'round';
   fg.beginPath(); fg.arc(36, 28, 10, Math.PI * 1.1, Math.PI * 1.9); fg.stroke(); fg.beginPath(); fg.arc(92, 28, 10, Math.PI * 1.1, Math.PI * 1.9); fg.stroke(); fg.beginPath(); fg.arc(56, 40, 8, 0.2, Math.PI - 0.2); fg.arc(72, 40, 8, 0.2, Math.PI - 0.2); fg.stroke();
   const ft = new THREE.CanvasTexture(fc); ft.colorSpace = THREE.SRGBColorSpace;
   const face = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 0.55), new THREE.MeshBasicMaterial({ map: ft, transparent: true })); face.position.set(0, 0.12, 1.19); face.rotation.x = -0.1; bucket.add(face);
+  bucket.traverse((o) => { if (o.material && o.material.isMeshStandardMaterial && aq.envSky) { o.material.envMap = aq.envSky; o.material.envMapIntensity = 1.0; } });
   bucket.position.set(0, bucketYOf(H), 0); sceneRoot.add(bucket);
   // cats（近いねこ M.hi 匹は高ポリ、ほかは軽量メッシュ。画面上の匹数は liveCap で抑える）
   if (catsHi) { catsHi.dispose(); catsHi = null; } if (catsLo) { catsLo.dispose(); catsLo = null; }
@@ -124,15 +169,16 @@ function updateWater(dt, now) { if (aq) aq.update(now, dt); }
 
 
 /* ---------- camera fit ---------- */
-let resScale = 1, lastResTune = 0, lastPr = 1;
+let resScale = 1, lastResTune = 0, lastPr = 1, noResTune = false;
 function resize() {
   const w = innerWidth, h = innerHeight;
-  const budget = M.pixBudget || 1.6e6;
-  let pr = Math.min(devicePixelRatio || 1, M.dpr) * resScale;
+  const budget = Math.min(M.pixBudget || 1.6e6, 1e9, qcfg.budget[QK]);
+  const dprCap = qcfg.dprCap[QK];
+  let pr = Math.min(devicePixelRatio || 1, dprCap) * resScale;
   const pix = Math.max(1, w * h);
   if (pix * pr * pr > budget) pr = Math.sqrt(budget / pix);
   // 下限でピクセル予算を超えない（大きなPC画面で 0.55 に切り上げると 4K などで予算超過していた）
-  pr = Math.min(M.dpr, pr);
+  pr = Math.min(dprCap, pr);
   if (pix * pr * pr > budget) pr = Math.sqrt(budget / pix);
   lastPr = pr;
   renderer.setPixelRatio(pr);
@@ -148,14 +194,13 @@ function resize() {
   const zFog1 = (M.zFar ?? -52) + 1;
   const fogNear = Math.max(4, camera.position.z - zFog0);
   const fogFar = Math.max(fogNear + 8, camera.position.z - zFog1);
-  if (!scene.fog) scene.fog = new THREE.Fog(0x8fbdd8, fogNear, fogFar);
-  else { scene.fog.color.set(0x8fbdd8); scene.fog.near = fogNear; scene.fog.far = fogFar; }
-  if (catMat.uniforms.fogNear) {
-    catMat.uniforms.fogColor.value.copy(scene.fog.color);
-    catMat.uniforms.fogNear.value = fogNear;
-    catMat.uniforms.fogFar.value = fogFar;
-  }
-  if (aq && aq.setFog) aq.setFog(fogNear, fogFar, scene.fog.color);
+  if (aq && aq.setFog) aq.setFog(fogNear, fogFar);
+  else { WU.fogNear.value = fogNear; WU.fogFar.value = fogFar; }
+  // 画面の描き込みサイズ（MSAA つきのオフスクリーン）と、水平線の画面内位置
+  const dbs = renderer.getDrawingBufferSize(new THREE.Vector2());
+  if (qcfg.post && post.ok) post.resize(dbs.x, dbs.y, qcfg.samples);
+  if (aq && aq.resize) aq.resize(dbs.y, camera.fov);
+  camera.updateMatrixWorld(); tmpV.set(0, oceanSurface(M.H), 0).project(camera); wlV = tmpV.y * 0.5 + 0.5;
 }
 addEventListener('resize', resize);
 
@@ -169,7 +214,7 @@ let fpsSamples = 0, fpsSum = 0, deviceName = '判定中…', lastTick = 0, newKi
 detectDevice().then((d) => { deviceName = d; $('device-name').textContent = d; });
 
 /* ---------- physics worker ---------- */
-const worker = new Worker(new URL('./physics-worker.js?v=20261207010407', import.meta.url), { type: 'module' });
+const worker = new Worker(new URL('./physics-worker.js?v=20261207013828', import.meta.url), { type: 'module' });
 let physReady = false, physVersion = '';
 function postW(m, tr) { worker.postMessage(m, tr || []); }
 worker.onerror = (e) => { console.error('physics worker error', e.message || e); };
@@ -286,7 +331,7 @@ function writeWig(at, slot, pose, p) { at.setXYZ(slot, pose[p + 7], pose[p + 8],
 let slotIdHi = null, slotIdLo = null, lodIdx = null, lodDist = null, lodArr = [];
 function consumeSnap() {
   const m = snapPending; if (!m) return; snapPending = null;
-  const n = m.n, pose = m.pose, r = M.r * 1.08, HI = M.hi;
+  const n = m.n, pose = m.pose, r = M.r * 1.08, HI = hiActive();
   if (aq && m.splashes && m.splashes.length) {
     for (let i = 0; i + 1 < m.splashes.length; i += 2) aq.splash(m.splashes[i], m.splashes[i + 1]);
   }
@@ -401,7 +446,8 @@ function toTitle() {
   fx.clearFx(); const bn = $('banners'); if (bn) bn.innerHTML = '';
   $('result').classList.remove('show');
   state = 'title'; saveDex(); clearCats(); lastT = 0; pace.reset();
-  buildWorld(curMode, true); refreshTitle(); show('screen-title'); document.body.classList.remove('playing');
+  buildWorld(curMode, true); refreshTitle(); show('screen-title');
+  document.body.classList.remove('playing');
 }
 function abortToTitle() {
   if (state !== 'count' && state !== 'run') return;
@@ -469,7 +515,7 @@ function updateHud(left) {
   $('hud-kinds').textContent = `${dexCount}/1000種`; $('hud-run-kinds').textContent = `今回 ${runKinds.size}種`;
   $('hud-time').textContent = left.toFixed(1); $('hud-time').classList.toggle('hurry', left <= 10);
   $('hud-best').textContent = Math.max(prevBest, bestBroken ? poured : 0) + '匹';
-  updateFpsHud();
+  updateFpsHud(); updateQHud();
   $('hud-rate').textContent = Math.round(catsPerSec) + '匹/秒';
   if ($('hud-sps')) $('hud-sps').textContent = Math.round(stepsPerSec) + ' step/秒';
 }
@@ -514,6 +560,39 @@ function updatePourPace(now, dt, rawDt) {
     paceLog.push({ t: Math.round((now - runStart) / 100) / 10, fps: Math.round(pace.fpsSmooth * 10) / 10, fpsInst: Math.round(pace.fpsInst * 10) / 10, low: Math.round(pace.fpsLow * 10) / 10, interval: Math.round(pace.interval), rate: Math.round(catsPerSec * 10) / 10, want: Math.round(pace.rate * 100) / 100, sps: Math.round(stepsPerSec * 10) / 10, stepMs: Math.round(physStepMs * 100) / 100, cats: snapN, poured, protect: pace.protect, liveCap: Math.round(pace.liveCap), res: Math.round(lastPr * 100) / 100 });
   }
 }
+/** 1フレームの描画。高い画質ティアは MSAA オフスクリーン → ブルーム → ACES で画面へ。低は直接描く。GPU の時間も測る。 */
+let frameN = 0;
+const probeBuf = new Uint8Array(4);
+/** GPU の仕事が終わるまで待つ（1ピクセルを読み戻す。finish() だけでは待たない環境がある） */
+function gpuSync() { gl.finish(); try { gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, probeBuf); } catch (_) {} }
+function renderFrame(now) {
+  frameN++;
+  if (useTimer && frameN === 120 && gpuT.n === 0) { useTimer = false; gpuT.kind = 'probe'; gpuT.pending.length = 0; } // タイマーが結果を返さない環境では、1.5秒に1回の実測にきりかえ
+  const useProbe = !useTimer && frameN % 90 === 0;
+  if (useProbe) gpuSync();
+  const t0 = performance.now();
+  gpuBegin();
+  if (qcfg.post && post.ok && post.rt) post.render(scene, camera, { bloom: qcfg.bloom, wl: wlV, wob: qcfg.q >= 2 ? 1 : (qcfg.q >= 1 ? 0.5 : 0), time: now / 1000 });
+  else renderer.render(scene, camera);
+  gpuEnd();
+  if (useProbe) { gpuSync(); gpuT.probeMs = performance.now() - t0; gpuT.n++; }
+}
+let visAt = 0; const bootAt = performance.now();
+document.addEventListener('visibilitychange', () => { visAt = performance.now(); });
+function qualityStep(now, rawDtMs) {
+  if (posePreviewIdx >= 0) return;
+  const cpu = perf.render;
+  const load = useTimer ? (gpuT.n ? gpuT.ms : cpu) : (gpuT.probeMs || cpu);
+  const ok = !document.hidden && now - visAt > 1500 && now - bootAt > 1200;
+  const to = quality.feed(now, rawDtMs, load, ok);
+  if (to >= 0 && to !== (TIERS.indexOf(qcfg))) { applyTier(to); }
+  if (quality.tier === TIERS.indexOf(qcfg) && now - (quality._remAt || 0) > 20000 && now - quality.lastChange > 20000) { quality._remAt = now; quality.remember(); }
+}
+function updateQHud() {
+  const el = $('hud-q'); if (!el) return;
+  const s = '画質: ' + qcfg.label + (quality.auto ? '（自動）' : '（固定）');
+  if (el.textContent !== s) el.textContent = s;
+}
 function loop() {
   requestAnimationFrame(loop);
   rafN++;
@@ -522,7 +601,7 @@ function loop() {
   const rawDtMs = lastT ? now - lastT : 16.7; lastT = now;
   const dt = Math.min(250, rawDtMs) / 1000;
   updatePourPace(now, dt, rawDtMs / 1000);
-  if (state === 'run' && now - runStart > 1500 && now - lastResTune > 800) {
+  if (state === 'run' && !noResTune && now - runStart > 1500 && now - lastResTune > 800) {
     lastResTune = now;
     const f = pace.fpsSmooth;
     let next = resScale;
@@ -557,7 +636,7 @@ function loop() {
   }
   const _r0 = performance.now();
   flushInstances();
-  renderer.render(scene, camera);
+  renderFrame(now);
   rendN++;
   fpsWinN++;
   if (!fpsWinT) fpsWinT = now;
@@ -569,9 +648,10 @@ function loop() {
   }
   perf.render += (performance.now() - _r0 - perf.render) * 0.1; perf.frame += (performance.now() - now - perf.frame) * 0.1;
   if (state === 'run') { const js = performance.now() - now; if (js > perf.jsMax) perf.jsMax = js; }
+  qualityStep(now, rawDtMs);
   // HUD の DOM 更新は描画の後（vsync 直前のレイアウトを避ける）。カウント中もバーを本物の FPS に合わせる。
   if (state === 'run' && now - lastTick > 100) { updateHud(left); lastTick = now; }
-  else if (state !== 'run' && now - lastTick > 250) { updateFpsHud(); lastTick = now; }
+  else if (state !== 'run' && now - lastTick > 250) { updateFpsHud(); updateQHud(); lastTick = now; }
 }
 
 /* ---------- ranking screen ---------- */
@@ -624,5 +704,26 @@ rank.fetchMe().then((r) => { if (r && r.bests) { for (const m in r.bests) setBes
 
 /* ---------- boot: title shows a slow demo pour ---------- */
 buildWorld(curMode, true); refreshTitle(); show('screen-title');
+// 初回の描画で止まらないよう、使うシェーダーを先にコンパイルしておく（後処理ありと直接描画の両方）
+(function warmShaders() {
+  try {
+    const dbs = renderer.getDrawingBufferSize(new THREE.Vector2());
+    post.validate();
+    if (post.ok) { post.resize(dbs.x, dbs.y, TIERS[1].samples); post.render(scene, camera, { bloom: 2, wl: wlV, wob: 1, time: 0 }); }
+    renderer.setRenderTarget(null); renderer.render(scene, camera);
+    if (!(qcfg.post && post.ok)) post.dispose();
+  } catch (e) { console.warn('warm-up', e); }
+  resize();
+})();
 requestAnimationFrame(loop);
 window.__nb = { get state() { return state; }, get poured() { return poured; }, get cats() { return snapN; }, get hi() { return catsHi ? catsHi.count : 0; }, get lo() { return catsLo ? catsLo.count : 0; }, get rate() { return catsPerSec; }, get sps() { return stepsPerSec; }, get ticks() { return totalSteps; }, get waterY() { return waterY; }, perf, get bucketRot() { return bucketRot; }, get device() { return deviceName; }, get token() { return token; }, kindInfo, get camera() { return camera; }, hideWater() { if (aq) aq.hideWater(); }, get dims() { return { hx: M.hx, hz: M.hz, H: M.H, bx: M.bx, zNear: M.zNear, zFar: M.zFar, width: M.hx * 2, depth: (M.zNear ?? 0) - (M.zFar ?? 0), surface: oceanSurface(M.H), bucketY: bucketYOf(M.H), openY: bucketYOf(M.H) + OPEN_Y, hi: M.hi }; }, poseOf: catPose, poses: POSES, posePreview, get fps() { return fpsTrue; }, get fpsSmooth() { return pace.fpsSmooth; }, get fpsMin() { return pace.fpsMin; }, get rafN() { return rafN; }, get rendN() { return rendN; }, get interval() { return pace.interval; }, get protecting() { return pace.protect; }, get paceLog() { return paceLog; }, get longTasks() { return longTasks; }, swimTypes: SWIM_TYPES.map((t) => t.name), swimTypeOf, get catPose() { return snapPending; }, get falling() { return fallingNow; }, get liveCap() { return pace.liveCap; }, get resScale() { return resScale; }, get pixelRatio() { return lastPr; }, poke(m) { postW(m); }, holdPace(interval, liveCap) { paceHold = { interval, liveCap }; postW({ t: 'pace', interval, liveCap }); }, releasePace() { paceHold = null; } };
+
+Object.defineProperties(window.__nb, Object.getOwnPropertyDescriptors({
+  get tier() { return TIERS.indexOf(qcfg); }, get tierLabel() { return qcfg.label; }, get qAuto() { return quality.auto; },
+  get qInfo() { return { tier: TIERS.indexOf(qcfg), label: qcfg.label, auto: quality.auto, budget: quality.budget, refreshMs: quality.refreshMs, load: quality.load, miss: quality.miss, ceiling: quality.ceiling, log: quality.log, gpuKind: gpuT.kind, gpuMs: gpuT.ms, probeMs: gpuT.probeMs, gpuN: gpuT.n, cpuRender: perf.render, pr: lastPr, hiActive: hiActive(), post: !!(qcfg.post && post.ok), samples: post.samples, hdr: post.hdr, postOk: post.ok, msaa: post.msaa, rt: post.rt ? [post.rt.width, post.rt.height] : null }; },
+  setTier(t, auto = false) { t = Math.max(0, Math.min(3, t | 0)); quality.auto = auto; quality.set(t, performance.now(), t > quality.tier); applyTier(t); return t; },
+  aq() { return aq; }, renderer, scene, post,
+  /** 確認用：いまのティアで n フレーム描いて、GPU まで終わる時間(ms/フレーム)を測る */
+  benchRender(n = 5) { gpuSync(); const t0 = performance.now(); for (let i = 0; i < n; i++) { WU.uTime.value += 0.016; renderFrame(performance.now()); } gpuSync(); return (performance.now() - t0) / n; },
+  fixRes(v) { noResTune = true; resScale = v; resize(); return lastPr; },
+}));
