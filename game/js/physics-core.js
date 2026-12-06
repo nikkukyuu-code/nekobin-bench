@@ -1,6 +1,7 @@
 // ねこ瓶ベンチ — 泳ぎのシミュレーション（Web Worker から使う。Node のテストからも同じものを使う）。
 // ねこは「猫出し」の出口から空中に出て、水面まで速く落ちて入水してから、最後まで魚のように泳ぎ続ける（積もらない・止まらない）。
 // 物理エンジンは使わず、空中の落下と、水中での魚の「泳ぎ方」（進行方向へ向く・なめらかに曲がる・壁や仲間をよける・群れる）を毎ステップ計算する。
+// 約20〜30%のねこは奥行きを往復し、一部はまっすぐカメラへ向かって近づいてから、ガラスの手前で引き返す。
 // 固定 1/60 秒ステップ。スコア＝注いだ総数（上限は注ぐ速さのコントローラが決める）。
 export const DT = 1 / 60;
 export const OPEN_R = 1.0;      // 猫出し底の出口の半径（見た目の猫出しと同じ）
@@ -106,7 +107,7 @@ export function createSim(opt) {
   const ncell = nx * ny * nz;
   const cellStart = new Int32Array(ncell + 1), cellCnt = new Int32Array(ncell);
   let cap = 32768, n = 0; // 計測中は消さない。PC最速約300匹/秒×60秒でも足りる初期容量。足りなければ倍々で伸ばす。
-  let px, py, pz, yaw, pit, rol, spd, omg, wph, tmr, stv, bsp, dep, age, sed, fwx, fwz, typ, air, sch, order, cellOf, pose, id;
+  let px, py, pz, yaw, pit, rol, spd, omg, wph, tmr, stv, bsp, dep, age, sed, fwx, fwz, typ, air, sch, order, cellOf, pose, id, wand, wgo;
   const alloc = (c, old) => {
     const f = (a) => { const b = new Float32Array(c); if (a) b.set(a.subarray(0, n)); return b; };
     px = f(old && px); py = f(old && py); pz = f(old && pz); yaw = f(old && yaw); pit = f(old && pit); rol = f(old && rol);
@@ -114,6 +115,8 @@ export function createSim(opt) {
     dep = f(old && dep); age = f(old && age); sed = f(old && sed);
     const t2 = new Uint8Array(c); if (old) t2.set(typ.subarray(0, n)); typ = t2;
     const a2 = new Uint8Array(c); if (old) a2.set(air.subarray(0, n)); air = a2;
+    const w2 = new Uint8Array(c); if (old && wand) w2.set(wand.subarray(0, n)); wand = w2;
+    const g2 = new Uint8Array(c); if (old && wgo) g2.set(wgo.subarray(0, n)); wgo = g2;
     const s2 = new Int32Array(c); if (old) s2.set(sch.subarray(0, n)); sch = s2;
     const i2 = new Int32Array(c); if (old) i2.set(id.subarray(0, n)); id = i2;
     order = new Int32Array(c); cellOf = new Int32Array(c);
@@ -166,6 +169,10 @@ export function createSim(opt) {
     bsp[k] = T.v[0] + (T.v[1] - T.v[0]) * rnd();
     dep[k] = T.d[0] + (T.d[1] - T.d[0]) * rnd();
     typ[k] = ty;
+    // 約25%が奥行きを往復。そのうち約40%（全体の約10%）はまっすぐカメラへ向かう。
+    const wh = h32(nid * 17 + 3) % 100;
+    wand[k] = wh < 25 ? (wh < 10 ? 2 : 1) : 0;
+    wgo[k] = wand[k] === 2 ? (h32(nid * 5 + 1) % 100 < 70 ? 1 : 0) : (h32(nid * 5 + 1) % 100 < 50 ? 1 : 0);
     if (ty === 3) sch[k] = schoolSeq++ >> 3; else sch[k] = -1;
     if (sch[k] >= schoolN) { schoolN = sch[k] + 1; while (schoolN >= schoolCap) growSchools(); }
     // タイプごとの初期状態
@@ -271,10 +278,33 @@ export function createSim(opt) {
       const mx = 2.2, my = 0.9, mzN = 2.2, mzF = 4.0;
       if (x > xMax - mx) dx -= (x - (xMax - mx)) / mx * 3.2; else if (x < -xMax + mx) dx += ((-xMax + mx) - x) / mx * 3.2;
       if (y > yMax - my) dy -= (y - (yMax - my)) / my * 3.2; else if (y < yMin + my) dy += ((yMin + my) - y) / my * 3.2;
-      if (z > zNear - mzN) dz -= (z - (zNear - mzN)) / mzN * 3.0;
-      else if (z < zFar + mzF) dz += ((zFar + mzF) - z) / mzF * 3.0;
+      const approaching = wand[k] && wgo[k];
+      if (z > zNear - mzN) {
+        if (!approaching) dz -= (z - (zNear - mzN)) / mzN * 3.0;
+      } else if (z < zFar + mzF) {
+        if (!(wand[k] && !wgo[k])) dz += ((zFar + mzF) - z) / mzF * 3.0;
+      }
       const zMid = (zNear + zFar) * 0.5;
-      dz += (zMid - z) * 0.06; // 奥へゆるく広がる（壁ではない）
+      if (!wand[k]) dz += (zMid - z) * 0.06; // 奥へゆるく広がる（壁ではない）
+      if (wand[k]) {
+        // 奥行きを往復。2 はまっすぐカメラへ向かい、ガラス（zNear+1.15）の手前で引き返す。
+        const backZ = sed[k] < 0.55 ? (zFar + 5.5 + sed[k] * 8.0) : (zMid - 2.0 - sed[k] * 10.0);
+        const frontZ = wand[k] === 2 ? (zNear + 1.55 + sed[k] * 0.5) : (zNear - 1.2 - sed[k] * 3.0);
+        if (wgo[k]) { if (z >= frontZ - 0.8) wgo[k] = 0; }
+        else if (z <= backZ + 1.6) wgo[k] = 1;
+        const zT = wgo[k] ? frontZ : backZ;
+        let zPull = (zT - z) * (wand[k] === 2 && wgo[k] ? 0.32 : 0.18);
+        if (zPull > 3.6) zPull = 3.6; else if (zPull < -3.6) zPull = -3.6;
+        dz += zPull;
+        if (wand[k] === 2 && wgo[k]) {
+          const xT = (sed[k] - 0.5) * 1.15;
+          dx += (xT - x) * 0.22;
+          sDes = Math.max(sDes, 2.15 + sed[k] * 0.35);
+          if (z > frontZ - 3.2) turnMax = Math.max(turnMax, 3.4);
+        } else sDes = Math.max(sDes, 1.65);
+        const glass = zNear + 1.15; // 硬いクランプ（zNear+2.4）より手前
+        if (z > glass) { dz -= (z - glass) * 6.0; wgo[k] = 0; turnMax = Math.max(turnMax, 3.6); }
+      }
       const yT = yMin + depthT * (yMax - yMin);
       let ddy = (yT - y) * T.kd; dy += ddy > 1.6 ? 1.6 : ddy < -1.6 ? -1.6 : ddy;
       // 仲間とぶつからない（ゆるく広がる）
