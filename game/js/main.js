@@ -1,14 +1,13 @@
 // ねこ瓶ベンチ — 3D ねこ注ぎベンチマーク (three.js 描画 + 猫出しからの落下と水中の泳ぎを Web Worker で計算)
 import * as THREE from './vendor/three.module.min.js';
-import { catKind, catFace, catMotion, catPhase, catScale, OPEN_R, OPEN_Y, SKY_PAD, bucketYOf, worldDims, oceanSurface, SWIM_TYPES, swimTypeOf } from './physics-core.js?v=20261207005835';
-import { buildUnderwater } from './underwater.js?v=20261207005835';
-import { BUILD_TIME } from './version.js?v=20261207005835';
-import { kindInfo, makeFaceAtlas, makeCatGeometry, makeCatMaterial, FACES, MOTIONS, POSES, catPose } from './cats.js?v=20261207005835';
-import * as fx from './fx.js?v=20261207005835';
-import { detectDevice, isMobileLike } from './device.js?v=20261207005835';
-import * as rank from './rank.js?v=20261207005835';
-import { createPace, PACE_TARGET, PACE_FLOOR, INT_START } from './pace.js?v=20261207005835';
-import { inspectGL, measureEmptyRaf, formatReport, describeModeChoice, hwAccelHelp, shortUA } from './diag.js?v=20261207005835';
+import { catKind, catFace, catMotion, catPhase, catScale, OPEN_R, OPEN_Y, SKY_PAD, bucketYOf, worldDims, oceanSurface, SWIM_TYPES, swimTypeOf } from './physics-core.js?v=20261207010407';
+import { buildUnderwater } from './underwater.js?v=20261207010407';
+import { BUILD_TIME } from './version.js?v=20261207010407';
+import { kindInfo, makeFaceAtlas, makeCatGeometry, makeCatMaterial, FACES, MOTIONS, POSES, catPose } from './cats.js?v=20261207010407';
+import * as fx from './fx.js?v=20261207010407';
+import { detectDevice, isMobileLike } from './device.js?v=20261207010407';
+import * as rank from './rank.js?v=20261207010407';
+import { createPace, PACE_TARGET, PACE_FLOOR, INT_START } from './pace.js?v=20261207010407';
 
 const $ = (id) => document.getElementById(id);
 const RUN_SEC = 60;
@@ -170,7 +169,7 @@ let fpsSamples = 0, fpsSum = 0, deviceName = '判定中…', lastTick = 0, newKi
 detectDevice().then((d) => { deviceName = d; $('device-name').textContent = d; });
 
 /* ---------- physics worker ---------- */
-const worker = new Worker(new URL('./physics-worker.js?v=20261207005835', import.meta.url), { type: 'module' });
+const worker = new Worker(new URL('./physics-worker.js?v=20261207010407', import.meta.url), { type: 'module' });
 let physReady = false, physVersion = '';
 function postW(m, tr) { worker.postMessage(m, tr || []); }
 worker.onerror = (e) => { console.error('physics worker error', e.message || e); };
@@ -370,9 +369,7 @@ addEventListener('keyup', (e) => keys.delete(e.key.toLowerCase()));
 
 /* ---------- UI ---------- */
 function show(id) { document.querySelectorAll('.screen').forEach((s) => s.classList.toggle('active', s.id === id)); }
-const autoMobile = isMobileLike();
-const savedMode = lsGet(K_MODE);
-let curMode = savedMode || (autoMobile ? 'mobile' : 'pc');
+let curMode = lsGet(K_MODE) || (isMobileLike() ? 'mobile' : 'pc');
 function refreshTitle() {
   for (const m of ['mobile', 'pc']) { $('best-' + m).textContent = (bests[m] || 0) + '匹'; $('card-' + m).classList.toggle('sel', m === curMode); }
   $('btn-start').textContent = MODES[curMode].label + 'でスタート';
@@ -519,7 +516,6 @@ function updatePourPace(now, dt, rawDt) {
 }
 function loop() {
   requestAnimationFrame(loop);
-  if (diagBusy) return; // 空の rAF 測定中は描画も更新もしない
   rafN++;
   // rAF のコールバック時刻ではなく壁時計で測る（開始時の lastT=performance.now() と混ざって間隔が倍に見えるのを防ぐ）。
   const now = performance.now();
@@ -576,7 +572,6 @@ function loop() {
   // HUD の DOM 更新は描画の後（vsync 直前のレイアウトを避ける）。カウント中もバーを本物の FPS に合わせる。
   if (state === 'run' && now - lastTick > 100) { updateHud(left); lastTick = now; }
   else if (state !== 'run' && now - lastTick > 250) { updateFpsHud(); lastTick = now; }
-  if (now - lastDiagPaint > 400) { lastDiagPaint = now; if (state === 'title' || state === 'count') titleFpsSnap = fpsTrue; if (state === 'run') playFpsSnap = fpsTrue; paintDiag(); }
 }
 
 /* ---------- ranking screen ---------- */
@@ -627,109 +622,7 @@ $('rk-nick-input').addEventListener('keydown', (e) => { if (e.key === 'Enter') $
 // server best (other device / cleared storage) never lowers the local best
 rank.fetchMe().then((r) => { if (r && r.bests) { for (const m in r.bests) setBest(m, r.bests[m]); refreshTitle(); } });
 
-/* ---------- 描画診断 ---------- */
-const gl = renderer.getContext();
-const glInfo = inspectGL(gl);
-let diagBusy = false, emptyRafHz = 0, titleFpsSnap = 0, playFpsSnap = 0, lastDiagPaint = 0;
-
-function collectDiag() {
-  const cv = renderer.domElement;
-  if (state === 'title' || state === 'count') titleFpsSnap = fpsTrue;
-  if (state === 'run') playFpsSnap = fpsTrue;
-  const ver = $('ver') ? $('ver').textContent : '';
-  return {
-    version: ver,
-    emptyRafHz,
-    titleFps: titleFpsSnap || (state !== 'run' && state !== 'result' ? fpsTrue : titleFpsSnap) || null,
-    playFps: state === 'run' || state === 'result' ? (playFpsSnap || fpsTrue) : (playFpsSnap || null),
-    webgl: glInfo.webgl,
-    vendor: glInfo.vendor,
-    renderer: glInfo.renderer,
-    unmaskedVendor: glInfo.unmaskedVendor,
-    unmaskedRenderer: glInfo.unmaskedRenderer,
-    software: glInfo.software,
-    attrs: glInfo.attrs,
-    modeText: describeModeChoice(curMode, lsGet(K_MODE), autoMobile),
-    canvasW: cv.width, canvasH: cv.height,
-    cssW: cv.clientWidth, cssH: cv.clientHeight,
-    internalDpr: Math.round((lastPr || 1) * 1000) / 1000,
-    dpr: devicePixelRatio || 1,
-    screenW: screen.width, screenH: screen.height,
-    innerW: innerWidth, innerH: innerHeight,
-    jsMs: perf.frame || 0, renderMs: perf.render || 0,
-    inIframe: (() => { try { return window.top !== window; } catch (_) { return true; } })(),
-    ua: shortUA(navigator.userAgent || ''),
-  };
-}
-
-function paintDiag() {
-  const d = collectDiag();
-  const text = formatReport(d);
-  for (const id of ['diag-body', 'diag-body-play']) {
-    const el = $(id); if (el) el.textContent = text;
-  }
-  const warnText = d.software
-    ? ('ブラウザのハードウェアアクセラレーションがオフです（またはGPUが使えていません）\n' + hwAccelHelp())
-    : '';
-  for (const id of ['diag-warn', 'diag-warn-play']) {
-    const el = $(id); if (!el) continue;
-    el.hidden = !warnText; el.textContent = warnText;
-  }
-}
-
-async function copyDiag() {
-  const text = formatReport(collectDiag());
-  let ok = false;
-  try { await navigator.clipboard.writeText(text); ok = true; } catch (_) {}
-  if (!ok) {
-    try {
-      const ta = document.createElement('textarea');
-      ta.value = text; ta.style.position = 'fixed'; ta.style.left = '-9999px';
-      document.body.appendChild(ta); ta.select();
-      ok = document.execCommand('copy'); ta.remove();
-    } catch (_) {}
-  }
-  for (const id of ['diag-copy-msg', 'diag-copy-msg-play']) {
-    const el = $(id); if (!el) continue;
-    el.hidden = !ok; el.textContent = ok ? 'コピーしました。そのままチャットに貼ってください' : 'コピーできませんでした。テキストを選択してコピーしてください';
-    if (ok) setTimeout(() => { el.hidden = true; }, 4000);
-  }
-  return ok;
-}
-
-async function runEmptyRafMeasure() {
-  if (diagBusy) return;
-  diagBusy = true;
-  for (const id of ['diag-body', 'diag-body-play']) {
-    const el = $(id); if (el) el.textContent = '描画なしの rAF を約1秒測定中…';
-  }
-  try {
-    emptyRafHz = await measureEmptyRaf(1000);
-    if (emptyRafHz) pace.setRefresh(emptyRafHz);
-  } catch (_) { emptyRafHz = 0; }
-  lastT = 0;
-  diagBusy = false;
-  paintDiag();
-}
-
-function bindDiag() {
-  const copy = () => { copyDiag(); };
-  const re = () => { runEmptyRafMeasure(); };
-  if ($('btn-diag-copy')) $('btn-diag-copy').addEventListener('click', copy);
-  if ($('btn-diag-copy-play')) $('btn-diag-copy-play').addEventListener('click', copy);
-  if ($('btn-diag-remeasure')) $('btn-diag-remeasure').addEventListener('click', re);
-  if ($('btn-diag-remeasure-play')) $('btn-diag-remeasure-play').addEventListener('click', re);
-  const ov = $('diag-overlay');
-  const open = () => { if (ov) { ov.hidden = false; paintDiag(); } };
-  const close = () => { if (ov) ov.hidden = true; };
-  if ($('btn-diag-hud')) $('btn-diag-hud').addEventListener('click', open);
-  if ($('btn-diag-close')) $('btn-diag-close').addEventListener('click', close);
-  if (ov) ov.addEventListener('click', (e) => { if (e.target === ov) close(); });
-}
-
 /* ---------- boot: title shows a slow demo pour ---------- */
 buildWorld(curMode, true); refreshTitle(); show('screen-title');
-bindDiag();
 requestAnimationFrame(loop);
-setTimeout(() => { runEmptyRafMeasure(); }, 500);
-window.__nb = { get state() { return state; }, get poured() { return poured; }, get cats() { return snapN; }, get hi() { return catsHi ? catsHi.count : 0; }, get lo() { return catsLo ? catsLo.count : 0; }, get rate() { return catsPerSec; }, get sps() { return stepsPerSec; }, get ticks() { return totalSteps; }, get waterY() { return waterY; }, perf, get bucketRot() { return bucketRot; }, get device() { return deviceName; }, get token() { return token; }, kindInfo, get camera() { return camera; }, hideWater() { if (aq) aq.hideWater(); }, get dims() { return { hx: M.hx, hz: M.hz, H: M.H, bx: M.bx, zNear: M.zNear, zFar: M.zFar, width: M.hx * 2, depth: (M.zNear ?? 0) - (M.zFar ?? 0), surface: oceanSurface(M.H), bucketY: bucketYOf(M.H), openY: bucketYOf(M.H) + OPEN_Y, hi: M.hi }; }, poseOf: catPose, poses: POSES, posePreview, get fps() { return fpsTrue; }, get fpsSmooth() { return pace.fpsSmooth; }, get fpsMin() { return pace.fpsMin; }, get rafN() { return rafN; }, get rendN() { return rendN; }, get interval() { return pace.interval; }, get protecting() { return pace.protect; }, get paceLog() { return paceLog; }, get longTasks() { return longTasks; }, swimTypes: SWIM_TYPES.map((t) => t.name), swimTypeOf, get catPose() { return snapPending; }, get falling() { return fallingNow; }, get liveCap() { return pace.liveCap; }, get resScale() { return resScale; }, get pixelRatio() { return lastPr; }, get emptyRafHz() { return emptyRafHz; }, get diag() { return collectDiag(); }, poke(m) { postW(m); }, holdPace(interval, liveCap) { paceHold = { interval, liveCap }; postW({ t: 'pace', interval, liveCap }); }, releasePace() { paceHold = null; } };
+window.__nb = { get state() { return state; }, get poured() { return poured; }, get cats() { return snapN; }, get hi() { return catsHi ? catsHi.count : 0; }, get lo() { return catsLo ? catsLo.count : 0; }, get rate() { return catsPerSec; }, get sps() { return stepsPerSec; }, get ticks() { return totalSteps; }, get waterY() { return waterY; }, perf, get bucketRot() { return bucketRot; }, get device() { return deviceName; }, get token() { return token; }, kindInfo, get camera() { return camera; }, hideWater() { if (aq) aq.hideWater(); }, get dims() { return { hx: M.hx, hz: M.hz, H: M.H, bx: M.bx, zNear: M.zNear, zFar: M.zFar, width: M.hx * 2, depth: (M.zNear ?? 0) - (M.zFar ?? 0), surface: oceanSurface(M.H), bucketY: bucketYOf(M.H), openY: bucketYOf(M.H) + OPEN_Y, hi: M.hi }; }, poseOf: catPose, poses: POSES, posePreview, get fps() { return fpsTrue; }, get fpsSmooth() { return pace.fpsSmooth; }, get fpsMin() { return pace.fpsMin; }, get rafN() { return rafN; }, get rendN() { return rendN; }, get interval() { return pace.interval; }, get protecting() { return pace.protect; }, get paceLog() { return paceLog; }, get longTasks() { return longTasks; }, swimTypes: SWIM_TYPES.map((t) => t.name), swimTypeOf, get catPose() { return snapPending; }, get falling() { return fallingNow; }, get liveCap() { return pace.liveCap; }, get resScale() { return resScale; }, get pixelRatio() { return lastPr; }, poke(m) { postW(m); }, holdPace(interval, liveCap) { paceHold = { interval, liveCap }; postW({ t: 'pace', interval, liveCap }); }, releasePace() { paceHold = null; } };
