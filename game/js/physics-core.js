@@ -16,7 +16,7 @@ export const PLAY_DEPTH = 55.44;                // 奥行きは変更しない
 export const CAM_HZ = 2.0;                      // 00:01:34 のカメラ計算で使っていた hz（泳ぐ奥行きとは別）
 export const PLAY_Z_NEAR = 3.0;                 // カメラ側（猫出しより少し手前）
 export const PLAY_Z_FAR = PLAY_Z_NEAR - PLAY_DEPTH; // -52.44 ＝ 奥へ
-export const PLAY_H = 5.2;                      // 水面までの基準高さ（水の厚さは固定）
+export const PLAY_H = 10.4;                     // 水面までの基準高さ（水の厚さは以前の2倍。PC/モバイル同じ）
 export const EXIT_SPEED = 2.2;  // 以前の出口の速さ（m/s）
 export const FALL_SPEED = EXIT_SPEED * 10; // 空中を落ちる速さ（10倍）
 export const FLOOR_Y = 0.3;     // 水底（砂の上面）の高さ
@@ -141,7 +141,7 @@ export function createSim(opt) {
   s.setLiveCap = (c) => { const v = Math.max(1, c | 0); s.liveCap = v; if (n > v) n = v; };
 
   /** 猫出しの出口（空中）から一匹だけ出す。空中を速く落ち、水面に入ってから自分で泳ぎだす。 */
-  s.pourOne = (rnd, onCat) => {
+  s.pourOne = (rnd, onCat, late = 0) => {
     if (n < s.liveCap && n >= cap) { cap *= 2; alloc(cap, true); }
     const b = s.bucket, sn = Math.sin(b.rot), cs = Math.cos(b.rot);
     const ly = OPEN_Y - r * 0.9;
@@ -158,6 +158,12 @@ export function createSim(opt) {
     const len = Math.hypot(dx0, dy0, dz0) || 1;
     yaw[k] = Math.atan2(dx0, dz0); pit[k] = Math.asin(Math.max(-1, Math.min(1, dy0 / len))); rol[k] = 0;
     spd[k] = FALL_SPEED; omg[k] = 0; wph[k] = rnd() * TAU; tmr[k] = 0; stv[k] = 0; age[k] = 0; sed[k] = rnd();
+    // 同じフレームに複数出すとき、先に出た分だけ空中を落ちた位置にする（重ならないように）
+    if (late > 0) {
+      const tFall = Math.min(late, Math.max(0, (py[k] - (S + r)) / FALL_SPEED));
+      px[k] += (dx0 / len) * FALL_SPEED * tFall; py[k] += (dy0 / len) * FALL_SPEED * tFall; pz[k] += (dz0 / len) * FALL_SPEED * tFall;
+      age[k] = tFall;
+    }
     air[k] = 1;
     bsp[k] = T.v[0] + (T.v[1] - T.v[0]) * rnd();
     dep[k] = T.d[0] + (T.d[1] - T.d[0]) * rnd();

@@ -48,7 +48,7 @@ vec3 sky3(vec3 d, float t, float q){
 export const WATERFOG_GLSL = /* glsl */`
 uniform vec3 uShallow; uniform vec3 uDeep; uniform float uWK;
 vec3 waterFog(float depth){ return mix(uDeep, uShallow, exp(-depth * uWK)); }
-vec3 absorbK(float depth){ return exp(-vec3(0.20, 0.060, 0.035) * depth); }
+vec3 absorbK(float depth){ return exp(-vec3(0.145, 0.046, 0.026) * depth); }
 `;
 
 /** コースティクス（水底や猫にゆれる光）。2〜3回の反復。 */

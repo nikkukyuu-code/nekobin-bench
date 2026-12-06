@@ -1,20 +1,20 @@
 // ねこ瓶ベンチ — 3D ねこ注ぎベンチマーク (three.js 描画 + 猫出しからの落下と水中の泳ぎを Web Worker で計算)
 import * as THREE from './vendor/three.module.min.js';
-import { catKind, catFace, catMotion, catPhase, catScale, OPEN_R, OPEN_Y, SKY_PAD, bucketYOf, worldDims, oceanSurface, SWIM_TYPES, swimTypeOf } from './physics-core.js?v=20261207020123';
-import { buildUnderwater, U as WU } from './underwater.js?v=20261207020123';
-import { createQuality, parseForcedTier, TIERS } from './quality.js?v=20261207020123';
-import { createPost } from './post.js?v=20261207020123';
-import { BUILD_TIME } from './version.js?v=20261207020123';
-import { kindInfo, makeFaceAtlas, makeCatGeometry, makeCatMaterial, FACES, MOTIONS, POSES, catPose } from './cats.js?v=20261207020123';
-import * as fx from './fx.js?v=20261207020123';
-import { detectDevice, isMobileLike } from './device.js?v=20261207020123';
-import * as rank from './rank.js?v=20261207020123';
-import { createPace, PACE_TARGET, PACE_FLOOR, INT_START } from './pace.js?v=20261207020123';
+import { catKind, catFace, catMotion, catPhase, catScale, OPEN_R, OPEN_Y, SKY_PAD, bucketYOf, worldDims, oceanSurface, SWIM_TYPES, swimTypeOf } from './physics-core.js?v=20261207021233';
+import { buildUnderwater, U as WU } from './underwater.js?v=20261207021233';
+import { createQuality, parseForcedTier, TIERS } from './quality.js?v=20261207021233';
+import { createPost } from './post.js?v=20261207021233';
+import { BUILD_TIME } from './version.js?v=20261207021233';
+import { kindInfo, makeFaceAtlas, makeCatGeometry, makeCatMaterial, FACES, MOTIONS, POSES, catPose } from './cats.js?v=20261207021233';
+import * as fx from './fx.js?v=20261207021233';
+import { detectDevice, isMobileLike } from './device.js?v=20261207021233';
+import * as rank from './rank.js?v=20261207021233';
+import { createPace, PACE_TARGET, PACE_FLOOR, INT_START } from './pace.js?v=20261207021233';
 
 const $ = (id) => document.getElementById(id);
 const RUN_SEC = 60;
 // ・ねこは猫出しの出口から一匹ずつ空中に出る。注ぐ速さ（匹/秒）は画面の描画FPS（約0.5秒で平滑）で調整する。
-// ・はじまりは最速（約25匹/秒＝40ミリ秒に1匹）。24〜26fpsまで下がってきそうになったら先にゆるめ、20fpsは切らない。長いフレームは測らない。
+// ・はじまりは最速（約75匹/秒＝約13ミリ秒に1匹）。24〜26fpsまで下がってきそうになったら先にゆるめ、20fpsは切らない。長いフレームは測らない。
 // ・空中は以前の10倍の速さで落ち、水面でしぶきと泡を出してから、水中では普通に泳ぐ。
 // ・泳ぎ（魚のように進行方向へ向く・壁や仲間をよける・群れる・14タイプ）は別スレッドの Web Worker で固定 1/60 秒ステップ。
 // ・ねこは最後まで泳ぎ続ける（積もらない・止まらない）。数が増えるほど描画は重くなり、注げる数はFPSが決める。
@@ -51,7 +51,7 @@ renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadow
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(38, 1, 0.1, 200);
 const hemi = new THREE.HemisphereLight(0xdff2ff, 0x2a6f8a, 0.9); scene.add(hemi);
-const sun = new THREE.DirectionalLight(0xfff0d0, 2.6); sun.position.set(7, 20, 5);
+const sun = new THREE.DirectionalLight(0xfff0d0, 2.6); sun.position.set(7, 28, 5);
 sun.castShadow = true; sun.shadow.bias = -0.003; sun.shadow.normalBias = 0.10; scene.add(sun); scene.add(sun.target);
 scene.environment = null;
 const faceTex = makeFaceAtlas();
@@ -84,8 +84,8 @@ function gpuEnd() {
 const tmpV = new THREE.Vector3(); let wlV = 0.5;
 function shadowSetup() {
   const sh = sun.shadow, e = (M.hx || 4) + 8, hd = ((M.zNear ?? 3) - (M.zFar ?? -52)) / 2 + 6, zm = aq ? aq.zMid : -25;
-  sun.position.set(7, 20, zm + 5); sun.target.position.set(0, 0.3, zm); sun.target.updateMatrixWorld();
-  const sc = sh.camera; sc.left = -e; sc.right = e; sc.top = hd; sc.bottom = -hd; sc.near = 4; sc.far = 48; sc.updateProjectionMatrix();
+  sun.position.set(7, 28, zm + 5); sun.target.position.set(0, 0.3, zm); sun.target.updateMatrixWorld();
+  const sc = sh.camera; sc.left = -e; sc.right = e; sc.top = hd; sc.bottom = -hd; sc.near = 4; sc.far = 64; sc.updateProjectionMatrix();
   const n = qcfg.shadow >= 1 ? 2048 : 1024;
   if (sh.mapSize.x !== n) { if (sh.map) { sh.map.dispose(); sh.map = null; } sh.mapSize.set(n, n); }
   renderer.shadowMap.needsUpdate = true;
@@ -214,7 +214,7 @@ let fpsSamples = 0, fpsSum = 0, deviceName = '判定中…', lastTick = 0, newKi
 detectDevice().then((d) => { deviceName = d; $('device-name').textContent = d; });
 
 /* ---------- physics worker ---------- */
-const worker = new Worker(new URL('./physics-worker.js?v=20261207020123', import.meta.url), { type: 'module' });
+const worker = new Worker(new URL('./physics-worker.js?v=20261207021233', import.meta.url), { type: 'module' });
 let physReady = false, physVersion = '';
 function postW(m, tr) { worker.postMessage(m, tr || []); }
 worker.onerror = (e) => { console.error('physics worker error', e.message || e); };

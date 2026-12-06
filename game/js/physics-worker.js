@@ -1,7 +1,7 @@
 // ねこ瓶ベンチ — 泳ぎ専用 Web Worker。描画とは別スレッドで、ねこの泳ぎを固定 1/60 秒ステップで計算する。
 // ねこは猫出しの出口から空中に出て水面まで落ちる。出す間隔はメインスレッドが測った描画FPSに合わせて送ってくる。
 // 計算が実時間に遅れそうなときはこちらでも間隔を広げる（動きがスローモーションにならないように）。
-import { createSim, catKind, DT } from './physics-core.js?v=20261207020123';
+import { createSim, catKind, DT } from './physics-core.js?v=20261207021233';
 
 const RUN_MS = 60000, SNAP_MS = 16;
 let sim = null, mode = 'idle'; // idle | demo | run | settle
@@ -30,8 +30,9 @@ function tick() {
       const nowS = performance.now();
       if (mode === 'run' && autoPour) {
         let spawned = 0;
-        while (pourNext <= nowS && spawned < 4) { sim.pourOne(rnd, onRunCat); pourNext += pourInterval; spawned++; }
-        if (pourNext < nowS - pourInterval * 2) pourNext = nowS;
+        const spawnMax = Math.max(8, Math.ceil((DT * 1000 * 5) / Math.max(1, pourInterval)) + 2);
+        while (pourNext <= nowS && spawned < spawnMax) { const late = Math.max(0, (nowS - pourNext) / 1000); sim.pourOne(rnd, onRunCat, late); pourNext += pourInterval; spawned++; }
+        if (pourNext < nowS - pourInterval * 4) pourNext = nowS;
       } else if (mode === 'demo' && sim.count < 40 && t0 - demoT > 450) { demoT = t0; sim.pourOne(rnd, null); }
       const s0 = performance.now();
       sim.step(); spsWin++;
