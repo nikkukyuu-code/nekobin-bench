@@ -107,7 +107,7 @@ export function createSim(opt) {
   const ncell = nx * ny * nz;
   const cellStart = new Int32Array(ncell + 1), cellCnt = new Int32Array(ncell);
   let cap = 32768, n = 0; // 計測中は消さない。PC最速約300匹/秒×60秒でも足りる初期容量。足りなければ倍々で伸ばす。
-  let px, py, pz, yaw, pit, rol, spd, omg, wph, tmr, stv, bsp, dep, age, sed, fwx, fwz, typ, air, sch, order, cellOf, pose, id, wand, wgo;
+  let px, py, pz, yaw, pit, rol, spd, omg, wph, tmr, stv, bsp, dep, age, sed, fwx, fwz, typ, air, sch, order, cellOf, pose, id, wand, wgo, callPh, callT, callKind;
   const alloc = (c, old) => {
     const f = (a) => { const b = new Float32Array(c); if (a) b.set(a.subarray(0, n)); return b; };
     px = f(old && px); py = f(old && py); pz = f(old && pz); yaw = f(old && yaw); pit = f(old && pit); rol = f(old && rol);
@@ -117,13 +117,17 @@ export function createSim(opt) {
     const a2 = new Uint8Array(c); if (old) a2.set(air.subarray(0, n)); air = a2;
     const w2 = new Uint8Array(c); if (old && wand) w2.set(wand.subarray(0, n)); wand = w2;
     const g2 = new Uint8Array(c); if (old && wgo) g2.set(wgo.subarray(0, n)); wgo = g2;
+    const cp2 = new Uint8Array(c); if (old && callPh) cp2.set(callPh.subarray(0, n)); callPh = cp2;
+    const ct2 = new Float32Array(c); if (old && callT) ct2.set(callT.subarray(0, n)); callT = ct2;
+    const ck2 = new Uint8Array(c); if (old && callKind) ck2.set(callKind.subarray(0, n)); callKind = ck2;
     const s2 = new Int32Array(c); if (old) s2.set(sch.subarray(0, n)); sch = s2;
     const i2 = new Int32Array(c); if (old) i2.set(id.subarray(0, n)); id = i2;
     order = new Int32Array(c); cellOf = new Int32Array(c);
     const p2 = new Float32Array(c * 10); if (old) p2.set(pose.subarray(0, n * 10)); pose = p2;
   };
   alloc(cap, false);
-  let schoolCap = 256, schoolN = 0, schoolSeq = 0;
+  let schoolCap = 256, schoolN = 0, schoolSeq = 0, callN = 0;
+  let camZ = 13.7, camY = 10.3, lookY = 8.0;
   let sCx = new Float32Array(schoolCap), sCy = new Float32Array(schoolCap), sCz = new Float32Array(schoolCap), sFx = new Float32Array(schoolCap), sFz = new Float32Array(schoolCap), sN = new Float32Array(schoolCap);
   let tCx = new Float32Array(schoolCap), tCy = new Float32Array(schoolCap), tCz = new Float32Array(schoolCap), tFx = new Float32Array(schoolCap), tFz = new Float32Array(schoolCap), tN = new Float32Array(schoolCap);
   const s = {
@@ -132,6 +136,30 @@ export function createSim(opt) {
     bucket: { x: 0, y: bucketYOf(H), rot: 0, vel: 0 },
     bounds: { xMax, zNear, zFar, yMin, yMax },
     get count() { return n; }, pose: () => pose, ids: () => id,
+    call(catId) {
+      catId = catId | 0;
+      for (let k = 0; k < n; k++) if (id[k] === catId) {
+        if (!callPh[k]) callN++;
+        callPh[k] = 1; callT[k] = 0; callKind[k] = h32(catId * 31 + 9) % 5;
+        return true;
+      }
+      return false;
+    },
+    collectShows() {
+      if (!callN) return null;
+      const out = [];
+      for (let k = 0; k < n; k++) if (callPh[k]) out.push(id[k], callPh[k], callKind[k]);
+      return out.length ? out : null;
+    },
+    holdCalls(sec) {
+      sec = Math.max(0.5, Number(sec) || 8);
+      for (let k = 0; k < n; k++) if (callPh[k] === 2) callT[k] = sec;
+    },
+    setView(v) {
+      if (Number.isFinite(v.camZ)) camZ = v.camZ;
+      if (Number.isFinite(v.camY)) camY = v.camY;
+      if (Number.isFinite(v.lookY)) lookY = v.lookY;
+    },
   };
   let rs = 12345;
   const rr = () => { rs = (rs + 0x6d2b79f5) | 0; let t = Math.imul(rs ^ (rs >>> 15), 1 | rs); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
@@ -140,7 +168,7 @@ export function createSim(opt) {
     const g = (a) => { const b = new Float32Array(c); b.set(a); return b; };
     sCx = g(sCx); sCy = g(sCy); sCz = g(sCz); sFx = g(sFx); sFz = g(sFz); sN = g(sN); tCx = g(tCx); tCy = g(tCy); tCz = g(tCz); tFx = g(tFx); tFz = g(tFz); tN = g(tN); schoolCap = c;
   }
-  s.clear = () => { n = 0; s.nextId = 1; s.poured = 0; s.steps = 0; s.recyc = 0; schoolN = 0; schoolSeq = 0; sN.fill(0); tN.fill(0); s.splashes.length = 0; };
+  s.clear = () => { n = 0; s.nextId = 1; s.poured = 0; s.steps = 0; s.recyc = 0; schoolN = 0; schoolSeq = 0; callN = 0; sN.fill(0); tN.fill(0); s.splashes.length = 0; };
   s.setLiveCap = (_c) => { /* 計測中はねこを消さない（再利用もしない） */ };
 
   /** 猫出しの出口（空中）から一匹だけ出す。空中を速く落ち、水面に入ってから自分で泳ぎだす。 */
@@ -173,6 +201,7 @@ export function createSim(opt) {
     const wh = h32(nid * 17 + 3) % 100;
     wand[k] = wh < 25 ? (wh < 10 ? 2 : 1) : 0;
     wgo[k] = wand[k] === 2 ? (h32(nid * 5 + 1) % 100 < 70 ? 1 : 0) : (h32(nid * 5 + 1) % 100 < 50 ? 1 : 0);
+    callPh[k] = 0; callT[k] = 0; callKind[k] = 0;
     if (ty === 3) sch[k] = schoolSeq++ >> 3; else sch[k] = -1;
     if (sch[k] >= schoolN) { schoolN = sch[k] + 1; while (schoolN >= schoolCap) growSchools(); }
     // タイプごとの初期状態
@@ -227,14 +256,15 @@ export function createSim(opt) {
         continue;
       }
       // 遠くのねこは数ステップに1回だけ本計算（向き変え・仲間よけ）。間のステップは今の速さで進めるだけ。消さない。
-      if (z < zNear - 14 && ((s.steps + k) % 3) !== 0) {
+      if (z < zNear - 14 && !callPh[k] && ((s.steps + k) % 3) !== 0) {
         const cpt = Math.cos(pt);
         x += Math.sin(yw) * cpt * sp * dt; y += Math.sin(pt) * sp * dt; z += Math.cos(yw) * cpt * sp * dt;
         wph[k] = (wph[k] + TAU * (0.9 + 1.25 * (sp > 2.6 ? 2.6 : sp)) * T.freq * dt) % TAU;
         const sl = 2.4;
         if (x > xMax + sl) x = xMax + sl; else if (x < -xMax - sl) x = -xMax - sl;
         if (y > yMax + sl) y = yMax + sl; else if (y < yMin - sl) y = yMin - sl;
-        if (z > zNear + sl) z = zNear + sl; else if (z < zFar - sl) z = zFar - sl;
+        const zHi = callPh[k] ? (camZ - 4.0) : (zNear + sl);
+      if (z > zHi) z = zHi; else if (z < zFar - sl) z = zFar - sl;
         px[k] = x; py[k] = y; pz[k] = z;
         const o = k * 10; pose[o + 8] = Math.min(0.3, (0.06 + 0.075 * Math.min(sp, 2.6)) * T.amp);
         continue;
@@ -278,15 +308,15 @@ export function createSim(opt) {
       const mx = 2.2, my = 0.9, mzN = 2.2, mzF = 4.0;
       if (x > xMax - mx) dx -= (x - (xMax - mx)) / mx * 3.2; else if (x < -xMax + mx) dx += ((-xMax + mx) - x) / mx * 3.2;
       if (y > yMax - my) dy -= (y - (yMax - my)) / my * 3.2; else if (y < yMin + my) dy += ((yMin + my) - y) / my * 3.2;
-      const approaching = wand[k] && wgo[k];
+      const approaching = (wand[k] && wgo[k]) || callPh[k] === 1 || callPh[k] === 2;
       if (z > zNear - mzN) {
         if (!approaching) dz -= (z - (zNear - mzN)) / mzN * 3.0;
       } else if (z < zFar + mzF) {
         if (!(wand[k] && !wgo[k])) dz += ((zFar + mzF) - z) / mzF * 3.0;
       }
       const zMid = (zNear + zFar) * 0.5;
-      if (!wand[k]) dz += (zMid - z) * 0.06; // 奥へゆるく広がる（壁ではない）
-      if (wand[k]) {
+      if (!wand[k] && !callPh[k]) dz += (zMid - z) * 0.06; // 奥へゆるく広がる（壁ではない）
+      if (wand[k] && !callPh[k]) {
         // 奥行きを往復。2 はまっすぐカメラへ向かい、ガラス（zNear+1.15）の手前で引き返す。
         const backZ = sed[k] < 0.55 ? (zFar + 5.5 + sed[k] * 8.0) : (zMid - 2.0 - sed[k] * 10.0);
         const frontZ = wand[k] === 2 ? (zNear + 1.55 + sed[k] * 0.5) : (zNear - 1.2 - sed[k] * 3.0);
@@ -304,6 +334,32 @@ export function createSim(opt) {
         } else sDes = Math.max(sDes, 1.65);
         const glass = zNear + 1.15; // 硬いクランプ（zNear+2.4）より手前
         if (z > glass) { dz -= (z - glass) * 6.0; wgo[k] = 0; turnMax = Math.max(turnMax, 3.6); }
+      }
+      if (callPh[k]) {
+        // タップされたねこ: カメラまで近づく → かわいいポーズ → 奥へ去る
+        const frontZ = Math.max(zNear + 2.15, camZ - 6.0);
+        const leaveZ = zNear - 10.0;
+        const tLook = (0 - camZ) !== 0 ? (frontZ - camZ) / (0 - camZ) : 1;
+        const yShow = camY + tLook * (lookY - camY);
+        if (callPh[k] === 1) {
+          dz += (frontZ - z) * 0.48; dx += -x * 0.14;
+          dy += (yShow - y) * 0.28;
+          sDes = Math.max(sDes, 2.6 + Math.min(3.2, Math.max(0, frontZ - z) * 0.12));
+          turnMax = Math.max(turnMax, 3.9);
+          if (!air[k] && z >= frontZ - 0.45) { callPh[k] = 2; callT[k] = 1.5 + sed[k] * 1.0; }
+        } else if (callPh[k] === 2) {
+          dz += (frontZ - z) * 0.85; dx += -x * 0.06;
+          dy += (yShow - y) * 0.18;
+          sDes = 0.06; turnMax = Math.max(turnMax, 3.9);
+          if (callKind[k] === 3) pitchT = 0.95;
+          callT[k] -= dt;
+          if (callT[k] <= 0) { callPh[k] = 3; callT[k] = 8.0; }
+        } else {
+          dz += (leaveZ - z) * 0.36;
+          sDes = Math.max(sDes, 2.2); turnMax = Math.max(turnMax, 3.8);
+          callT[k] -= dt;
+          if (z <= leaveZ + 1.4 || callT[k] <= 0) { callPh[k] = 0; callT[k] = 0; if (callN > 0) callN--; }
+        }
       }
       const yT = yMin + depthT * (yMax - yMin);
       let ddy = (yT - y) * T.kd; dy += ddy > 1.6 ? 1.6 : ddy < -1.6 ? -1.6 : ddy;
@@ -374,13 +430,31 @@ export function createSim(opt) {
       let target = sDes * (1 - 0.22 * Math.min(1, Math.abs(om) / (turnMax + 0.5)));
       if (spawnW < 1) target = spd[k] * (1 - spawnW) + target * spawnW;
       sp += (target - sp) * (1 - Math.exp(-dt * kAcc)); spd[k] = sp;
+      if (callPh[k] === 2) {
+        if (callKind[k] === 2) yw = wrapPI(yw + 3.8 * dt);
+        else yw = wrapPI(yw + wrapPI(0 - yw) * Math.min(1, dt * 7));
+        yaw[k] = yw;
+        if (callKind[k] === 3) { pt += (0.95 - pt) * Math.min(1, dt * 5); pit[k] = pt; }
+        else { pt += (0 - pt) * Math.min(1, dt * 5); pit[k] = pt; }
+      }
       const cpt = Math.cos(pt);
       x += Math.sin(yaw[k]) * cpt * sp * dt; y += Math.sin(pt) * sp * dt; z += Math.cos(yaw[k]) * cpt * sp * dt;
+      if (callPh[k] === 2) {
+        y += Math.sin(t * 3.4 + sed[k] * 6.0) * 0.05;
+        const frontZ = Math.max(zNear + 2.15, camZ - 6.0);
+        const tLook = (0 - camZ) !== 0 ? (frontZ - camZ) / (0 - camZ) : 1;
+        const yShow = camY + tLook * (lookY - camY);
+        const a = Math.min(1, dt * 4.5);
+        x += (0 - x) * a;
+        y += (yShow - y) * Math.min(1, dt * 3.2);
+        z += (frontZ - z) * Math.min(1, dt * 4.0);
+      }
       // 大きくはみ出したときだけの安全網。縁は上の向き変えでゆるく引き返す（硬い衝突はしない）。
       const sl = 2.4;
       if (x > xMax + sl) x = xMax + sl; else if (x < -xMax - sl) x = -xMax - sl;
       if (y > yMax + sl) y = yMax + sl; else if (y < yMin - sl) y = yMin - sl;
-      if (z > zNear + sl) z = zNear + sl; else if (z < zFar - sl) z = zFar - sl;
+      const zHi = callPh[k] ? (camZ - 4.0) : (zNear + sl);
+      if (z > zHi) z = zHi; else if (z < zFar - sl) z = zFar - sl;
       px[k] = x; py[k] = y; pz[k] = z;
       // --- 尾ふり（速いほど速く・大きく） ---
       const sp1 = sp > 2.6 ? 2.6 : sp;

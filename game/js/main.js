@@ -1,15 +1,15 @@
 // ねこ瓶ベンチ — 3D ねこ注ぎベンチマーク (three.js 描画 + 猫出しからの落下と水中の泳ぎを Web Worker で計算)
 import * as THREE from './vendor/three.module.min.js';
-import { catKind, catFace, catMotion, catPhase, catScale, OPEN_R, OPEN_Y, SKY_PAD, bucketYOf, worldDims, oceanSurface, SWIM_TYPES, swimTypeOf } from './physics-core.js?v=20261207044149';
-import { buildUnderwater, U as WU } from './underwater.js?v=20261207044149';
-import { createQuality, parseForcedTier, TIERS } from './quality.js?v=20261207044149';
-import { createPost } from './post.js?v=20261207044149';
-import { BUILD_TIME } from './version.js?v=20261207044149';
-import { kindInfo, makeFaceAtlas, makeCatGeometry, makeCatMaterial, FACES, MOTIONS, POSES, catPose } from './cats.js?v=20261207044149';
-import * as fx from './fx.js?v=20261207044149';
-import { detectDevice, isMobileLike, deviceClass, canRankMode, RANK_LOCK_MSG } from './device.js?v=20261207044149';
-import * as rank from './rank.js?v=20261207044149';
-import { createPace, PACE_TARGET, PACE_FLOOR, rateMaxOf } from './pace.js?v=20261207044149';
+import { catKind, catFace, catMotion, catPhase, catScale, OPEN_R, OPEN_Y, SKY_PAD, bucketYOf, worldDims, oceanSurface, SWIM_TYPES, swimTypeOf } from './physics-core.js?v=20261207052059';
+import { buildUnderwater, U as WU } from './underwater.js?v=20261207052059';
+import { createQuality, parseForcedTier, TIERS } from './quality.js?v=20261207052059';
+import { createPost } from './post.js?v=20261207052059';
+import { BUILD_TIME } from './version.js?v=20261207052059';
+import { kindInfo, makeFaceAtlas, makeCatGeometry, makeCatMaterial, FACES, MOTIONS, POSES, catPose } from './cats.js?v=20261207052059';
+import * as fx from './fx.js?v=20261207052059';
+import { detectDevice, isMobileLike, deviceClass, canRankMode, RANK_LOCK_MSG } from './device.js?v=20261207052059';
+import * as rank from './rank.js?v=20261207052059';
+import { createPace, PACE_TARGET, PACE_FLOOR, rateMaxOf } from './pace.js?v=20261207052059';
 
 const $ = (id) => document.getElementById(id);
 const RUN_SEC = 60;
@@ -197,6 +197,7 @@ function resize() {
   const head = camera.aspect >= 1 ? 0.90 : 0.74;
   const lookY = top - head * dist * vt;
   camera.position.set(0, lookY + dist * 0.07 + 0.15, dist); camera.lookAt(0, lookY, 0); camera.updateProjectionMatrix();
+  postW({ t: 'view', camX: camera.position.x, camY: camera.position.y, camZ: camera.position.z, lookY });
   const zFog0 = (M.zNear ?? 3) + ((M.zFar ?? -52) - (M.zNear ?? 3)) * 0.18;
   const zFog1 = (M.zFar ?? -52) + 1;
   const fogNear = Math.max(4, camera.position.z - zFog0);
@@ -221,7 +222,7 @@ let fpsSamples = 0, fpsSum = 0, deviceName = '判定中…', lastTick = 0, newKi
 detectDevice().then((d) => { deviceName = d; $('device-name').textContent = d; });
 
 /* ---------- physics worker ---------- */
-const worker = new Worker(new URL('./physics-worker.js?v=20261207044149', import.meta.url), { type: 'module' });
+const worker = new Worker(new URL('./physics-worker.js?v=20261207052059', import.meta.url), { type: 'module' });
 let physReady = false, physVersion = '';
 function postW(m, tr) { worker.postMessage(m, tr || []); }
 worker.onerror = (e) => { console.error('physics worker error', e.message || e); };
@@ -352,6 +353,15 @@ function consumeSnap() {
   if (!catsHi) { postW({ t: 'buf', pose }, [pose.buffer]); return; }
   const ids = m.ids && m.ids.length >= n ? m.ids : null;
   const idOf = (k) => (ids ? ids[k] : k + 1);
+  if (!pickPose || pickPose.length < n * 10) pickPose = new Float32Array(Math.max(n * 10, 2560));
+  pickPose.set(pose.subarray(0, n * 10));
+  if (!pickIds || pickIds.length < n) pickIds = new Int32Array(Math.max(n, 256));
+  if (ids) pickIds.set(ids.subarray(0, n)); else for (let i = 0; i < n; i++) pickIds[i] = i + 1;
+  pickN = n;
+  showPrev = showMap; showMap = new Map();
+  if (m.shows && m.shows.length) {
+    for (let i = 0; i + 2 < m.shows.length; i += 3) showMap.set(m.shows[i] | 0, { ph: m.shows[i + 1] | 0, kind: m.shows[i + 2] | 0 });
+  }
   const hiN = Math.min(HI, n), loN = n - hiN;
   ensureLo(Math.max(8, loN));
   if (!lodIdx || lodIdx.length < n) { lodIdx = new Int32Array(Math.max(n, 256)); lodDist = new Float32Array(Math.max(n, 256)); }
@@ -365,14 +375,35 @@ function consumeSnap() {
   lodArr.sort((a, b) => lodDist[a] - lodDist[b]);
   const arrH = catsHi.instanceMatrix.array, arrL = catsLo.instanceMatrix.array, wH = attrHi.wig, wL = attrLo.wig;
   lookHiDirty = false; lookLoDirty = false;
+  const applyLook = (attrs, slot, id, slots, hiFlag) => {
+    const sh = showMap.get(id);
+    const wasPose = showPrev.get(id)?.ph === 2;
+    if (sh && sh.ph === 2) {
+      writeShowLook(attrs, slot, id, sh.kind);
+      if (slots) slots[slot] = id;
+      return true;
+    }
+    if (!slots || slots[slot] !== id || wasPose) {
+      writeLook(attrs, slot, id, true);
+      if (slots) slots[slot] = id;
+      return true;
+    }
+    return false;
+  };
   for (let s = 0; s < hiN; s++) {
-    const k = lodArr[s], id = idOf(k), p = k * 10, sc = r * catScale(id);
-    if (!slotIdHi || slotIdHi[s] !== id) { writeLook(attrHi, s, id, true); if (slotIdHi) slotIdHi[s] = id; lookHiDirty = true; }
+    const k = lodArr[s], id = idOf(k), p = k * 10, sh0 = showMap.get(id);
+    const sc = r * catScale(id) * (sh0 && sh0.ph === 2 ? 1.18 : 1);
+    if (applyLook(attrHi, s, id, slotIdHi, true)) lookHiDirty = true;
     writeMatrix(arrH, s, pose, p, sc); writeWig(wH, s, pose, p);
+    const sh = showMap.get(id);
+    if (sh && sh.ph === 2 && showPrev.get(id)?.ph !== 2) {
+      const scr = screenOfCat(k); if (scr) fx.popTap(scr.x, scr.y, sh.kind === 4 ? '♡' : (sh.kind === 0 ? '♪' : '♡'));
+    }
   }
   for (let s = 0; s < loN; s++) {
-    const k = lodArr[hiN + s], id = idOf(k), p = k * 10, sc = r * catScale(id);
-    if (!slotIdLo || slotIdLo[s] !== id) { writeLook(attrLo, s, id, true); if (slotIdLo) slotIdLo[s] = id; lookLoDirty = true; }
+    const k = lodArr[hiN + s], id = idOf(k), p = k * 10, sh0 = showMap.get(id);
+    const sc = r * catScale(id) * (sh0 && sh0.ph === 2 ? 1.18 : 1);
+    if (applyLook(attrLo, s, id, slotIdLo, false)) lookLoDirty = true;
     writeMatrix(arrL, s, pose, p, sc); writeWig(wL, s, pose, p);
   }
   catsHi.count = hiN; catsLo.count = loN; snapN = n; snapDirty = true;
@@ -405,20 +436,84 @@ function flushInstances() {
 }
 function clearCats() {
   if (snapPending) { postW({ t: 'buf', pose: snapPending.pose }, [snapPending.pose.buffer]); snapPending = null; }
-  if (catsHi) catsHi.count = 0; if (catsLo) catsLo.count = 0; lookN = 0; shownN = 0; snapN = 0;
+  if (catsHi) catsHi.count = 0; if (catsLo) catsLo.count = 0; lookN = 0; shownN = 0; snapN = 0; pickN = 0; showMap = new Map(); showPrev = new Map();
 }
 
-/* ---------- input: move the 猫出し ---------- */
-const ray = new THREE.Raycaster(), plane = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0), hit = new THREE.Vector3(), ndc = new THREE.Vector2();
+/* ---------- input: move the 猫出し / tap a cat ---------- */
+const ray = new THREE.Raycaster(), plane = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0), hit = new THREE.Vector3(), ndc = new THREE.Vector2(), pickV = new THREE.Vector3();
 function pointerToX(e) {
   ndc.set((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1); ray.setFromCamera(ndc, camera);
   if (ray.ray.intersectPlane(plane, hit)) bucketTarget = THREE.MathUtils.clamp(hit.x, -M.bx, M.bx);
 }
-let dragging = false;
-canvas.addEventListener('pointerdown', (e) => { if (state !== 'run' && state !== 'count') return; dragging = true; canvas.setPointerCapture(e.pointerId); pointerToX(e); });
-canvas.addEventListener('pointermove', (e) => { if (dragging) pointerToX(e); });
-const endDrag = () => { dragging = false; };
-canvas.addEventListener('pointerup', endDrag); canvas.addEventListener('pointercancel', endDrag);
+let dragging = false, ptrStart = null;
+let pickN = 0, pickPose = null, pickIds = null;
+let showMap = new Map(), showPrev = new Map();
+const SHOW_FACE = [8, 8, 7, 12, 6];      // ウインク, ウインク, キラキラ, うっとり, ハート目
+const SHOW_MOTION = [25, 4, 35, 31, 27]; // おいでおいで, くびかしげ, 水中スピン, あおむけ浮き, ぴょんぴょん
+const SHOW_POSE = [27, 9, 0, 3, 1];      // おすわりてふり, あごてのせ, おててあわせ, あおむけヘソ天, ばんざい
+function writeShowLook(at, slot, id, kind) {
+  writeLook(at, slot, id, false);
+  const k = kind | 0;
+  at.params.setY(slot, SHOW_FACE[k] ?? 8);
+  at.params.setZ(slot, SHOW_MOTION[k] ?? 25);
+  at.pose.setX(slot, SHOW_POSE[k] ?? 27);
+}
+function screenOfCat(k) {
+  if (!pickPose) return null;
+  pickV.set(pickPose[k * 10], pickPose[k * 10 + 1], pickPose[k * 10 + 2]).project(camera);
+  if (!Number.isFinite(pickV.x + pickV.y + pickV.z) || pickV.z > 1 || pickV.z < -1) return null;
+  return { x: (pickV.x * 0.5 + 0.5) * innerWidth, y: (-pickV.y * 0.5 + 0.5) * innerHeight, z: pickV.z };
+}
+function pickCat(cx, cy, generous) {
+  if (state !== 'run' || !pickN || !pickPose) return 0;
+  const rad = generous ? 76 : 34;
+  let bestId = 0, best = 1e9;
+  const cpx = camera.position.x, cpy = camera.position.y, cpz = camera.position.z;
+  for (let k = 0; k < pickN; k++) {
+    const scr = screenOfCat(k); if (!scr) continue;
+    const d = Math.hypot(scr.x - cx, scr.y - cy);
+    const dist = Math.hypot(pickPose[k * 10] - cpx, pickPose[k * 10 + 1] - cpy, pickPose[k * 10 + 2] - cpz);
+    const pr = rad + Math.min(90, 240 / Math.max(3, dist));
+    if (d > pr) continue;
+    const score = d + dist * 8;
+    if (score < best) { best = score; bestId = pickIds[k] | 0; }
+  }
+  return bestId;
+}
+function callCatAt(cx, cy, generous) {
+  const id = pickCat(cx, cy, generous);
+  if (!id) return 0;
+  postW({ t: 'call', id });
+  fx.unlockAudio();
+  fx.popTap(cx, cy);
+  fx.meow();
+  return id;
+}
+canvas.addEventListener('pointerdown', (e) => {
+  if (state !== 'run' && state !== 'count') return;
+  if (e.button != null && e.button !== 0) return;
+  ptrStart = { x: e.clientX, y: e.clientY, t: performance.now(), pointerId: e.pointerId, generous: e.pointerType !== 'mouse' };
+  dragging = false;
+  try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
+});
+canvas.addEventListener('pointermove', (e) => {
+  if (!ptrStart) return;
+  const slop = ptrStart.generous ? 16 : 10;
+  if (!dragging && Math.hypot(e.clientX - ptrStart.x, e.clientY - ptrStart.y) >= slop) {
+    dragging = true;
+    pointerToX(e);
+  } else if (dragging) pointerToX(e);
+});
+function endPtr(e) {
+  if (!ptrStart) { dragging = false; return; }
+  const start = ptrStart; ptrStart = null;
+  const moved = e ? Math.hypot((e.clientX ?? start.x) - start.x, (e.clientY ?? start.y) - start.y) : 99;
+  const slop = start.generous ? 16 : 10;
+  if (!dragging && state === 'run' && moved < slop) callCatAt(start.x, start.y, start.generous);
+  dragging = false;
+}
+canvas.addEventListener('pointerup', endPtr);
+canvas.addEventListener('pointercancel', () => { ptrStart = null; dragging = false; });
 const keys = new Set();
 addEventListener('keydown', (e) => { if (/^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName)) return; const k = e.key.toLowerCase(); if (['arrowleft', 'arrowright', 'a', 'd'].includes(k)) { keys.add(k); e.preventDefault(); } if (k === ' ' && state === 'run') { toggleAuto(); e.preventDefault(); } });
 addEventListener('keyup', (e) => keys.delete(e.key.toLowerCase()));
@@ -751,7 +846,68 @@ buildWorld(curMode, true); refreshTitle(); show('screen-title');
   resize();
 })();
 requestAnimationFrame(loop);
-window.__nb = { get state() { return state; }, get deviceClass() { return deviceClass(); }, get canRank() { return canRankMode(curMode); }, get mode() { return curMode; }, get poured() { return poured; }, get cats() { return snapN; }, get hi() { return catsHi ? catsHi.count : 0; }, get lo() { return catsLo ? catsLo.count : 0; }, get rate() { return catsPerSec; }, get sps() { return stepsPerSec; }, get ticks() { return totalSteps; }, get waterY() { return waterY; }, perf, get bucketRot() { return bucketRot; }, get device() { return deviceName; }, get token() { return token; }, kindInfo, get camera() { return camera; }, get scene() { return scene; }, hideWater() { if (aq) aq.hideWater(); }, get dims() { return { hx: M.hx, hz: M.hz, H: M.H, bx: M.bx, zNear: M.zNear, zFar: M.zFar, width: M.hx * 2, depth: (M.zNear ?? 0) - (M.zFar ?? 0), surface: oceanSurface(M.H), bucketY: bucketYOf(M.H), openY: bucketYOf(M.H) + OPEN_Y, hi: M.hi }; }, poseOf: catPose, poses: POSES, posePreview, get fps() { return fpsTrue; }, get fpsSmooth() { return pace.fpsSmooth; }, get fpsMin() { return pace.fpsMin; }, get rafN() { return rafN; }, get rendN() { return rendN; }, get interval() { return pace.interval; }, get rateMax() { return pace.rateMax; }, get protecting() { return pace.protect; }, get paceLog() { return paceLog; }, get longTasks() { return longTasks; }, swimTypes: SWIM_TYPES.map((t) => t.name), swimTypeOf, get catPose() { return snapPending; }, get falling() { return fallingNow; }, get liveCap() { return pace.liveCap; }, get resScale() { return resScale; }, get pixelRatio() { return lastPr; }, poke(m) { postW(m); }, holdPace(interval, liveCap) { paceHold = { interval, liveCap }; postW({ t: 'pace', interval, liveCap }); }, releasePace() { paceHold = null; } };
+window.__nb = { get state() { return state; }, get deviceClass() { return deviceClass(); }, get canRank() { return canRankMode(curMode); }, get mode() { return curMode; }, get poured() { return poured; }, get cats() { return snapN; }, get hi() { return catsHi ? catsHi.count : 0; }, get lo() { return catsLo ? catsLo.count : 0; }, get rate() { return catsPerSec; }, get sps() { return stepsPerSec; }, get ticks() { return totalSteps; }, get waterY() { return waterY; }, perf, get bucketRot() { return bucketRot; }, get device() { return deviceName; }, get token() { return token; }, kindInfo, get camera() { return camera; }, get scene() { return scene; }, hideWater() { if (aq) aq.hideWater(); }, get dims() { return { hx: M.hx, hz: M.hz, H: M.H, bx: M.bx, zNear: M.zNear, zFar: M.zFar, width: M.hx * 2, depth: (M.zNear ?? 0) - (M.zFar ?? 0), surface: oceanSurface(M.H), bucketY: bucketYOf(M.H), openY: bucketYOf(M.H) + OPEN_Y, hi: M.hi }; }, poseOf: catPose, poses: POSES, posePreview, get fps() { return fpsTrue; }, get fpsSmooth() { return pace.fpsSmooth; }, get fpsMin() { return pace.fpsMin; }, get rafN() { return rafN; }, get rendN() { return rendN; }, get interval() { return pace.interval; }, get rateMax() { return pace.rateMax; }, get protecting() { return pace.protect; }, get paceLog() { return paceLog; }, get longTasks() { return longTasks; }, swimTypes: SWIM_TYPES.map((t) => t.name), swimTypeOf, get catPose() { return snapPending; }, get falling() { return fallingNow; }, get liveCap() { return pace.liveCap; }, get resScale() { return resScale; }, get pixelRatio() { return lastPr; }, poke(m) { postW(m); }, pickCat, callCatAt, get shows() { return [...showMap.entries()]; }, get pickN() { return pickN; }, get bucketX() { return bucketX; },
+  get calledPoses() {
+    const out = [];
+    for (const [cid, sh] of showMap) {
+      for (let k = 0; k < pickN; k++) if ((pickIds[k] | 0) === cid) {
+        out.push({ id: cid, ph: sh.ph, kind: sh.kind, x: +pickPose[k*10].toFixed(2), y: +pickPose[k*10+1].toFixed(2), z: +pickPose[k*10+2].toFixed(2) });
+        break;
+      }
+    }
+    return out;
+  },
+  callId(id) { id = id | 0; if (!id) return 0; postW({ t: 'call', id }); fx.unlockAudio(); fx.meow(); return id; },
+  holdCalls(sec) { postW({ t: 'holdCall', sec }); },
+  callNearest() {
+    if (!pickN || !pickPose) return 0;
+    const cpx = camera.position.x, cpy = camera.position.y, cpz = camera.position.z;
+    let best = 0, bestD = 1e9, bestK = -1;
+    for (let k = 0; k < pickN; k++) {
+      const d = Math.hypot(pickPose[k * 10] - cpx, pickPose[k * 10 + 1] - cpy, pickPose[k * 10 + 2] - cpz);
+      if (d < bestD) { bestD = d; best = pickIds[k] | 0; bestK = k; }
+    }
+    if (!best) return 0;
+    postW({ t: 'call', id: best });
+    fx.unlockAudio();
+    const scr = screenOfCat(bestK);
+    if (scr) fx.popTap(scr.x, scr.y);
+    fx.meow();
+    return best;
+  },
+  callMid() {
+    if (!pickN || !pickPose) return 0;
+    let best = 0, bestK = -1, bestScore = 1e9;
+    for (let k = 0; k < pickN; k++) {
+      const z = pickPose[k * 10 + 2], y = pickPose[k * 10 + 1], x = pickPose[k * 10];
+      if (y > 10.5) continue;
+      const score = Math.abs(z + 4) + Math.abs(x) * 0.4; // やや奥・中央寄り
+      if (score < bestScore) { bestScore = score; best = pickIds[k] | 0; bestK = k; }
+    }
+    if (!best) return 0;
+    postW({ t: 'call', id: best });
+    fx.unlockAudio();
+    const scr = screenOfCat(bestK);
+    if (scr) fx.popTap(scr.x, scr.y);
+    fx.meow();
+    return best;
+  },
+  callDeep() {
+    if (!pickN || !pickPose) return 0;
+    let best = 0, bestZ = 1e9, bestK = -1;
+    for (let k = 0; k < pickN; k++) {
+      const z = pickPose[k * 10 + 2], y = pickPose[k * 10 + 1];
+      if (y > 10.5) continue; // まだ空中
+      if (z < bestZ) { bestZ = z; best = pickIds[k] | 0; bestK = k; }
+    }
+    if (!best) return 0;
+    postW({ t: 'call', id: best });
+    fx.unlockAudio();
+    const scr = screenOfCat(bestK);
+    if (scr) fx.popTap(scr.x, scr.y);
+    fx.meow();
+    return best;
+  }, holdPace(interval, liveCap) { paceHold = { interval, liveCap }; postW({ t: 'pace', interval, liveCap }); }, releasePace() { paceHold = null; } };
 
 Object.defineProperties(window.__nb, Object.getOwnPropertyDescriptors({
   get tier() { return TIERS.indexOf(qcfg); }, get tierLabel() { return qcfg.label; }, get qAuto() { return quality.auto; },

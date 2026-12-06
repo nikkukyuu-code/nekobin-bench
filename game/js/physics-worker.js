@@ -1,12 +1,12 @@
 // ねこ瓶ベンチ — 泳ぎ専用 Web Worker。描画とは別スレッドで、ねこの泳ぎを固定 1/60 秒ステップで計算する。
 // ねこは猫出しの出口から空中に出て水面まで落ちる。出す間隔はメインスレッドが測った描画FPSに合わせて送ってくる。
 // 計算が実時間に遅れそうなときはこちらでも間隔を広げる（動きがスローモーションにならないように）。
-import { createSim, catKind, DT } from './physics-core.js?v=20261207044149';
+import { createSim, catKind, DT } from './physics-core.js?v=20261207052059';
 
 const RUN_MS = 60000, SNAP_MS = 16;
 let sim = null, mode = 'idle'; // idle | demo | run | settle
 let runEnd = 0, autoPour = true, runKinds = new Uint8Array(1000), newKinds = [];
-let bufPose = null, haveBuf = true, lastSnap = 0, paceT = 0, demoT = 0;
+let bufPose = null, haveBuf = true, lastSnap = 0, paceT = 0, demoT = 0, pendingView = null;
 let spsWin = 0, spsT = 0, sps = 0, poured = 0;
 let pourInterval = 150, pourNext = 0, stepMsEma = 1, epoch = 0;
 let seed = (Math.random() * 2 ** 32) >>> 0;
@@ -66,6 +66,7 @@ function snapshot(now, force) {
     waterY: sim.waterY, stepMs: stepMsEma, interval: pourInterval, liveCap: sim.liveCap,
     newKinds: newKinds.length ? newKinds : null,
     splashes,
+    shows: sim.collectShows(),
   };
   if (newKinds.length) newKinds = [];
   postMessage(msg, [bufPose.buffer]);
@@ -74,6 +75,7 @@ function snapshot(now, force) {
 
 function reset(opt) {
   sim = createSim(opt);
+  if (pendingView && sim.setView) sim.setView(pendingView);
   poured = 0; runKinds = new Uint8Array(1000); newKinds = []; spsWin = 0; spsT = performance.now();
   pourInterval = 150; pourNext = 0; stepMsEma = 1;
 }
@@ -94,6 +96,9 @@ onmessage = (e) => {
     paceT = performance.now(); pourNext = paceT; stepMsEma = 1; kick();
     return;
   }
+  if (m.t === 'call') { if (sim) sim.call(m.id | 0); return; }
+  if (m.t === 'holdCall') { if (sim && sim.holdCalls) sim.holdCalls(m.sec); return; }
+  if (m.t === 'view') { pendingView = m; if (sim && sim.setView) sim.setView(m); return; }
   if (m.t === 'stop') { mode = m.demo ? 'demo' : 'settle'; paceT = performance.now(); kick(); return; }
 };
 postMessage({ t: 'loaded', version: 'swim-1' });

@@ -64,3 +64,13 @@ function step() {
   g.globalAlpha = 1;
   if (parts.length) requestAnimationFrame(step); else { running = false; g.clearRect(0, 0, innerWidth, innerHeight); if (cv) cv.style.visibility = 'hidden'; }
 }
+
+export function popTap(x, y, glyph) {
+  const el = document.createElement('div');
+  el.className = 'tap-pop';
+  el.textContent = glyph || (Math.random() < 0.55 ? '♡' : '♪');
+  el.style.left = x + 'px';
+  el.style.top = y + 'px';
+  document.body.appendChild(el);
+  setTimeout(() => { if (el.parentNode) el.parentNode.removeChild(el); }, 900);
+}
