@@ -5,7 +5,7 @@
 <!--nk-autoupdate--><script>
 /* 自動更新: 新しい版が公開されたら、安全なとき（タイトル画面など・試合中でない）だけ自動で読み込み直す。記録(localStorage)には触れない。 */
 (function () {
-  var PAGE_LABEL = '2026-12-06 14:24:20';
+  var PAGE_LABEL = '2026-12-06 16:34:29';
   var URL = '/nekobin-bench/version.json', KEY = 'nkReloadFor:nekobin-bench-top', EVERY = 0;
   function safe() { try { return !!(true); } catch (e) { return false; } }
   var busy = false;
@@ -28,13 +28,12 @@
 })();
 </script><!--/nk-autoupdate-->
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>ねこ瓶ベンチ β｜説明・フォルダ構成</title>
+  <title>ねこ瓶ベンチ｜説明・フォルダ構成</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22%3E%3Ctext y=%22.9em%22 font-size=%2290%22%3E%F0%9F%90%B1%3C/text%3E%3C/svg%3E" />
   <style>
     body { margin: 0; font-family: "Hiragino Maru Gothic ProN", "Hiragino Sans", "Noto Sans JP", system-ui, sans-serif; color: #4a2c17; background: linear-gradient(180deg, #fff8ee, #ffe6c7); line-height: 1.75; }
     main { max-width: 760px; margin: 0 auto; padding: 24px 16px 60px; }
     h1 { font-size: 34px; margin: 6px 0; } h1 span { color: #ff8a3d; }
-    .beta { display: inline-block; background: #ff5d5d; color: #fff; border-radius: 999px; padding: 2px 12px; font-weight: 800; font-size: 14px; }
     .play { display: block; text-align: center; margin: 18px 0; padding: 16px; font-size: 22px; font-weight: 800; color: #fff; text-decoration: none; border-radius: 999px; background: linear-gradient(180deg, #ffa25a, #ff7a2a); box-shadow: 0 5px 0 #d65f17; }
     section { background: rgba(255, 255, 255, .8); border-radius: 18px; padding: 12px 18px; margin: 14px 0; border: 2px solid #ffe0bd; }
     h2 { font-size: 19px; margin: 6px 0; }
@@ -46,11 +45,10 @@
 </head>
 <body>
 <main>
-  <span class="beta">β版</span>
   <h1>ねこ瓶<span>ベンチ</span></h1>
   <p>1000種類のねこを、画面いっぱいの瓶に上から注ぐ <b>3D物理ベンチマークゲーム</b>。制限時間60秒で、瓶に入ったねこの数を競います。端末の処理が速いほどたくさん注げます。</p>
-  <a class="play" href="./game/">▶ あそぶ（β版）</a>
-  <p class="ver">バージョン: <span id="ver">2026-12-06 14:24:20</span>（日本時間）</p>
+  <a class="play" href="./game/">▶ あそぶ</a>
+  <p class="ver">バージョン: <span id="ver">2026-12-06 16:34:29</span>（日本時間）</p>
 
   <section>
     <h2>あそびかた</h2>
@@ -69,7 +67,7 @@
       <li><b>処理制限・上限・自動調整はありません。</b>シミュレーションは描画（画面のリフレッシュ）から切り離して動かし、「物理を1ステップ進めて、固定量のねこを注ぐ」を<b>端末が実時間で完了できるだけ連続で</b>繰り返します（約4msごとに描画・入力へ譲りながら、すぐ続きを実行）。画面が60Hzでも144Hzでも関係なく、<b>処理が速い端末ほど上限なしにたくさん注げます</b>。遅い端末は自然に少なくなります。</li>
       <li><b>取り戻し・品質ダウンは一切しません</b>。ステップの刻み幅だけは「その端末が実際に回せたステップ数/秒」から決めます（1/1000〜1/60秒）。速い端末ほど細かい刻みで物理が正確になり、シミュレーションの時間がほぼ実時間に揃って落下が自然に見えます（注ぐ量は刻み幅ではなく1ステップあたり固定: モバイル版 0.0052匹、PC版 0.0050匹）。制限時間の60秒は本当の時計の時間です。</li>
       <li>動かなくなったねこは静止物体に固定します（奥の山の計算コストが増えないための最適化。全端末に同じ条件）。</li>
-      <li>目安: 2026年末の最新スマホ（このサーバーのCPU 1コア比で約1.2倍の速さ）でモバイル版の瓶容量700匹の約70%（約490匹）、最新ハイエンドPC（同 約2倍）でPC版の瓶容量1000匹の約70%（約700匹）になるように、物理の実測シミュレーションで設定しています。その約2倍速い端末では瓶からあふれます（あふれたねこは数に入りません）。実機の結果を見て β版のあいだに調整します。</li>
+      <li>目安: 2026年末の最新スマホ（このサーバーのCPU 1コア比で約1.2倍の速さ）でモバイル版の瓶容量700匹の約70%（約490匹）、最新ハイエンドPC（同 約2倍）でPC版の瓶容量1000匹の約70%（約700匹）になるように、物理の実測シミュレーションで設定しています。その約2倍速い端末では瓶からあふれます（あふれたねこは数に入りません）。実機の結果を見て必要なら調整します。</li>
       <li>バケツは底の穴から真下にねこを落とします。左に動かすと反時計回り、右に動かすと時計回りに傾きます（位置に比例）。</li>
       <li>描画解像度はモバイル版が最大2倍、PC版が最大1.5倍に固定（公平のため）。</li>
     </ul>

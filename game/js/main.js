@@ -1,11 +1,11 @@
-// ねこ瓶ベンチ β — 3D ねこ注ぎベンチマーク (three.js + cannon-es)
+// ねこ瓶ベンチ — 3D ねこ注ぎベンチマーク (three.js + cannon-es)
 import * as THREE from './vendor/three.module.min.js';
 import * as CANNON from './vendor/cannon-es.js';
-import { BUILD_TIME } from './version.js?v=20261206142420';
-import { kindInfo, makeFaceAtlas, makeCatGeometry, makeCatMaterial, FACES, MOTIONS } from './cats.js?v=20261206142420';
-import * as fx from './fx.js?v=20261206142420';
-import { detectDevice, isMobileLike } from './device.js?v=20261206142420';
-import * as rank from './rank.js?v=20261206142420';
+import { BUILD_TIME } from './version.js?v=20261206163429';
+import { kindInfo, makeFaceAtlas, makeCatGeometry, makeCatMaterial, FACES, MOTIONS } from './cats.js?v=20261206163429';
+import * as fx from './fx.js?v=20261206163429';
+import { detectDevice, isMobileLike } from './device.js?v=20261206163429';
+import * as rank from './rank.js?v=20261206163429';
 
 const $ = (id) => document.getElementById(id);
 const RUN_SEC = 60;
@@ -35,7 +35,7 @@ function saveDex() { if (!dexDirty) return; const bytes = new Uint8Array(125); f
 
 /* ---------- version label ---------- */
 const fmt = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Tokyo', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
-$('ver').textContent = 'β版 ' + fmt.format(new Date(BUILD_TIME)).replace('T', ' ') + (Date.now() - BUILD_TIME < 5 * 60e3 ? ' 最新' : '');
+$('ver').textContent = fmt.format(new Date(BUILD_TIME)).replace('T', ' ') + (Date.now() - BUILD_TIME < 5 * 60e3 ? ' 最新' : '');
 
 /* ---------- three.js ---------- */
 const canvas = $('c');

@@ -1,4 +1,4 @@
-# ねこ瓶ベンチ β
+# ねこ瓶ベンチ
 
 3D cat-jar physics benchmark (three.js + cannon-es). Explanation page: https://nikkukyuu-code.github.io/nekobin-bench/ — Play: https://nikkukyuu-code.github.io/nekobin-bench/game/
 
