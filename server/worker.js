@@ -4,7 +4,7 @@
 // Tables are prefixed neko_bench_ so they can share the stb-ranking production D1 (D1 limit 10/10). No cron, no delete endpoints.
 const ORIGINS = ['https://nikkukyuu-code.github.io'];
 const LOCAL_RE = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;
-const MODES = { mobile: { cap: 3000 }, pc: { cap: 5000 } }; // anti-cheat sanity only: score counts cats INSIDE the jar, so the physical maximum is ~1.5k / ~2.3k; caps are generous
+const MODES = { mobile: { cap: 3000 }, pc: { cap: 5000 } }; // anti-cheat sanity only: the score counts cats INSIDE the jar, so the physical maximum is ~1.0k (mobile) / ~1.6k (pc); caps are 3x+ that, so fast devices are never rejected
 const MIN_RUN_MS = 55000;            // token issued at START; run is 60 s
 const MAX_TOKEN_AGE_MS = 2 * 3600e3;
 const TOKENS_PER_HOUR_PLAYER = 40;

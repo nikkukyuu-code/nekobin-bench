@@ -1,24 +1,24 @@
 // ねこ瓶ベンチ β — 3D ねこ注ぎベンチマーク (three.js + cannon-es)
 import * as THREE from './vendor/three.module.min.js';
 import * as CANNON from './vendor/cannon-es.js';
-import { BUILD_TIME } from './version.js?v=20261206140100';
-import { kindInfo, makeFaceAtlas, makeCatGeometry, makeCatMaterial, FACES, MOTIONS } from './cats.js?v=20261206140100';
-import * as fx from './fx.js?v=20261206140100';
-import { detectDevice, isMobileLike } from './device.js?v=20261206140100';
-import * as rank from './rank.js?v=20261206140100';
+import { BUILD_TIME } from './version.js?v=20261206142420';
+import { kindInfo, makeFaceAtlas, makeCatGeometry, makeCatMaterial, FACES, MOTIONS } from './cats.js?v=20261206142420';
+import * as fx from './fx.js?v=20261206142420';
+import { detectDevice, isMobileLike } from './device.js?v=20261206142420';
+import * as rank from './rank.js?v=20261206142420';
 
 const $ = (id) => document.getElementById(id);
 const RUN_SEC = 60;
-// 容量と注ぎ量の調整値（説明ページにも記載）。処理制限・自動調整は一切なし。
-// ・描画された1フレームごとに、物理を固定 1/60 秒ぶん「1回だけ」進め、固定量(pour 匹/ステップ)を注ぐ。
-//   画面が速ければ(120Hzなど)ステップも注ぐ量も増え、重くてフレームが落ちる端末は自然に少なくなる。
-//   遅れの取り戻し(経過時間ぶんの追加ステップ・追加の注ぎ)・品質ダウン・注ぎ量の自動調整は一切しない。
-// ・タイマーだけは実時間(60秒)。
-// ・目安: 最新スマホ(平均およそ120FPS)でモバイル版 約490匹(容量700の約70%)、
-//         最新ハイエンドPC(平均およそ144FPS)でPC版 約690匹(容量1000の約70%)。60FPSの端末はその約半分。
+// 容量と注ぎ量の調整値（説明ページにも記載）。処理制限・自動調整・上限は一切なし。
+// ・シミュレーションは描画(rAF)から切り離し、「物理を固定 1/60 秒ぶん進めて、固定量(pour 匹/ステップ)を注ぐ」を
+//   端末が実時間で完了できるだけ連続で回す。描画は画面のリフレッシュ周期で合間に行う。
+//   → 処理が速い端末ほどステップ数＝注ぐ数が上限なしで増え、遅い端末は自然に少なくなる。
+//   遅れの取り戻し・追加の注ぎ・品質ダウン・自動調整は一切しない。タイマーだけ実時間(60秒)。
+// ・目安: 最新スマホ(Xeon1コア比 約1.2倍の速さ)でモバイル版 約490匹(容量700の約70%)、
+//         最新ハイエンドPC(同 約2倍)でPC版 約700匹(容量1000の約70%)。
 const MODES = {
-  mobile: { key: 'mobile', label: 'モバイル版', sub: 'ミニねこ・スマホ最適化', capacity: 700, r: 0.3, R: 2.4, H: 9.4, maxBodies: 6000, pour: 0.068, dpr: 2 },
-  pc: { key: 'pc', label: 'PC版', sub: '超ミニねこ・大容量', capacity: 1000, r: 0.22, R: 2.4, H: 6.0, maxBodies: 6000, pour: 0.08, dpr: 1.5 },
+  mobile: { key: 'mobile', label: 'モバイル版', sub: 'ミニねこ・スマホ最適化', capacity: 700, r: 0.3, R: 2.4, H: 9.4, maxBodies: 20000, pour: 0.0052, dpr: 2 },
+  pc: { key: 'pc', label: 'PC版', sub: '超ミニねこ・大容量', capacity: 1000, r: 0.22, R: 2.4, H: 6.0, maxBodies: 20000, pour: 0.0050, dpr: 1.5 },
 };
 const MILESTONES = [30, 50, 100, 150, 200, 300, 400, 500, 600, 700, 800, 900, 1000, 1200];
 
@@ -147,7 +147,7 @@ function buildWorld(mode) {
   const N = 24, th = 0.3, wlen = 2 * (R + th / 2) * Math.tan(Math.PI / N) * 1.08;
   for (let i = 0; i < N; i++) { const a = (i / N) * Math.PI * 2; st(new CANNON.Box(new CANNON.Vec3(wlen / 2, H / 2, th / 2)), Math.sin(a) * (R + th / 2), H / 2, Math.cos(a) * (R + th / 2), a); }
   catShape = new CANNON.Sphere(M.r);
-  bodies = []; catScale = [];
+  bodies = []; catScale = []; live = []; frozenIn = 0; dirtyLo = 1e9; dirtyHi = -1; hApplied = 0;
   resize();
 }
 function capacityHeight() { // jar height that holds `capacity` cats at ~58% random packing
@@ -170,18 +170,18 @@ function resize() {
 addEventListener('resize', resize);
 
 /* ---------- state ---------- */
-let state = 'title', runStart = 0, lastT = 0, spawnAcc = 0, autoPour = true, bucketX = 0, bucketTarget = 0, keyDir = 0, bucketVel = 0, bucketRot = 0, stepsPerSec = 60, stepCount = 0, stepWinStart = 0;
+let state = 'title', runStart = 0, lastT = 0, spawnAcc = 0, autoPour = true, bucketX = 0, bucketTarget = 0, keyDir = 0, bucketVel = 0, bucketRot = 0, stepsPerSec = 0, stepCount = 0, stepWinStart = 0, totalSteps = 0, live = [], frozenIn = 0, dirtyLo = 1e9, dirtyHi = -1;
 let inside = 0, runKinds = new Set(), nextMilestone = 0, prevBest = 0, bestBroken = false, token = null, fpsEma = 60;
 let fpsSamples = 0, fpsSum = 0, deviceName = '判定中…', lastTick = 0, newKindToast = 0;
 detectDevice().then((d) => { deviceName = d; $('device-name').textContent = d; });
 
-function clearCats() { for (const b of bodies) world.removeBody(b); bodies = []; catScale = []; cats.count = 0; }
+function clearCats() { for (const b of bodies) world.removeBody(b); bodies = []; catScale = []; live = []; frozenIn = 0; cats.count = 0; dirtyLo = 1e9; dirtyHi = -1; }
 const _c = new THREE.Color();
 function spawnCat() {
   const n = bodies.length; if (n >= M.maxBodies) return;
   const kid = (Math.random() * 1000) | 0, k = kindInfo(kid);
   const b = new CANNON.Body({ mass: 1, shape: catShape, linearDamping: 0.05, angularDamping: 0.35, allowSleep: false });
-  b.nbSlow = 0; b.nbFrozen = false; b.nbIn = false;
+  b.nbSlow = 0; b.nbFrozen = false; b.nbIn = false; b.nbIdx = n; b.nbLive = live.length;
   const a = Math.random() * Math.PI * 2, rr = Math.random() * 0.45 / 0.55;
   // 注ぎ口（バケツ底の穴）の位置から、バケツの下向きに落とす
   const th = bucket.rotation.z, sn = Math.sin(th), cs = Math.cos(th);
@@ -191,57 +191,104 @@ function spawnCat() {
   b.velocity.set(sn * sp + bucketVel * 0.5 + (Math.random() - 0.5) * 0.5, -cs * sp, (Math.random() - 0.5) * 0.5);
   b.angularVelocity.set((Math.random() - 0.5) * 6, (Math.random() - 0.5) * 6, (Math.random() - 0.5) * 6);
   b.quaternion.setFromEuler(Math.random() * 6.28, Math.random() * 6.28, Math.random() * 6.28);
-  world.addBody(b); bodies.push(b);
+  world.addBody(b); bodies.push(b); live.push(b);
   _c.setHex(k.c1); instCol1.setXYZ(n, _c.r, _c.g, _c.b);
   _c.setHex(k.c2); instCol2.setXYZ(n, _c.r, _c.g, _c.b);
   _c.setHex(k.c3); instCol3.setXYZ(n, _c.r, _c.g, _c.b);
   instParams.setXYZW(n, k.pattern, (Math.random() * FACES.length) | 0, (Math.random() * MOTIONS.length) | 0, k.accMask);
   instShape.setXYZW(n, k.ear, k.tail, k.width, Math.random());
   catScale.push(M.r * (0.98 + Math.random() * 0.08));
-  for (const at of [instCol1, instCol2, instCol3, instParams, instShape]) at.needsUpdate = true;
-  cats.count = n + 1;
+  cats.count = n + 1; if (n < dirtyLo) dirtyLo = n; if (n > dirtyHi) dirtyHi = n;
   if (state === 'run') {
     runKinds.add(kid);
     if (!dex[kid]) { dex[kid] = 1; dexCount++; dexDirty = true; const now = performance.now(); if (now - newKindToast > 700) { newKindToast = now; toastKind(k); } }
     fx.plop();
   }
 }
-function removeCat(i) { // swap-remove keeps the instance arrays packed
-  const last = bodies.length - 1;
-  world.removeBody(bodies[i]);
+function removeCat(b) { // 落ちたねこを消す。swap-remove で配列を詰める（b は live にいるもののみ）
+  world.removeBody(b);
+  const lj = b.nbLive, lastL = live[live.length - 1]; live[lj] = lastL; lastL.nbLive = lj; live.pop();
+  const i = b.nbIdx, last = bodies.length - 1;
   if (i !== last) {
-    bodies[i] = bodies[last]; catScale[i] = catScale[last];
+    const mv = bodies[last]; bodies[i] = mv; mv.nbIdx = i; catScale[i] = catScale[last];
     { const m = cats.instanceMatrix.array; for (let k = 0; k < 16; k++) m[i * 16 + k] = m[last * 16 + k]; }
-    for (const at of [instCol1, instCol2, instCol3, instParams, instShape]) { const s = at.itemSize; for (let k = 0; k < s; k++) at.array[i * s + k] = at.array[last * s + k]; at.needsUpdate = true; }
+    for (const at of [instCol1, instCol2, instCol3, instParams, instShape]) { const sz = at.itemSize; for (let k = 0; k < sz; k++) at.array[i * sz + k] = at.array[last * sz + k]; }
+    if (i < dirtyLo) dirtyLo = i; if (i > dirtyHi) dirtyHi = i;
   }
   bodies.pop(); catScale.pop(); cats.count = bodies.length;
 }
 // 停止したねこは「固定」する（動かない静止物体にする）。奥の山の計算コストが増えない最適化で、全端末に同じ条件。
-const FREEZE_V2 = 0.3, FREEZE_STEPS = 20;
-function syncInstances() {
-  const arr = cats.instanceMatrix.array; const R2 = (M.R - 0.02) ** 2, top = M.H + M.r * 0.5; let cnt = 0;
-  for (let i = bodies.length - 1; i >= 0; i--) { if (bodies[i].position.y < -3) removeCat(i); }
-  for (let i = 0; i < bodies.length; i++) {
-    const b = bodies[i];
-    if (b.nbFrozen) { if (b.nbIn) cnt++; continue; }
-    const p = b.position, q = b.quaternion, s = catScale[i] * 1.08;
-    const x = q.x, y = q.y, z = q.z, w = q.w, x2 = x + x, y2 = y + y, z2 = z + z;
-    const xx = x * x2, xy = x * y2, xz = x * z2, yy = y * y2, yz = y * z2, zz = z * z2, wx = w * x2, wy = w * y2, wz = w * z2;
-    const o = i * 16;
-    arr[o] = (1 - (yy + zz)) * s; arr[o + 1] = (xy + wz) * s; arr[o + 2] = (xz - wy) * s; arr[o + 3] = 0;
-    arr[o + 4] = (xy - wz) * s; arr[o + 5] = (1 - (xx + zz)) * s; arr[o + 6] = (yz + wx) * s; arr[o + 7] = 0;
-    arr[o + 8] = (xz + wy) * s; arr[o + 9] = (yz - wx) * s; arr[o + 10] = (1 - (xx + yy)) * s; arr[o + 11] = 0;
-    arr[o + 12] = p.x; arr[o + 13] = p.y; arr[o + 14] = p.z; arr[o + 15] = 1;
-    const inJar = p.y > 0.2 && p.y < top && p.x * p.x + p.z * p.z < R2;
-    if (inJar) cnt++;
+const FREEZE_V2 = 0.3, FREEZE_T = 0.33; // 速度がほぼ0のまま 0.33 秒(シミュレーション時間)で固定
+const FIXED = 1 / 60;
+// 1ステップの刻み幅 h は「その端末が実際に回せたステップ数/秒」から決める: h = 1/(実測step毎秒)、ただし 1/1000 〜 1/60 秒。
+// → ステップを回せる端末ほど細かい刻み(より正確)で、シミュレーション時間はほぼ実時間に揃い、落下が自然に見える。
+//   注ぐ量は1ステップあたり固定なので、回せたステップ数ぶんだけ上限なく多く注げる(遅い端末は 1/60 秒刻みのままスローモーション)。
+const H_MIN = 1 / 1000;
+let hSim = 1 / 240, hApplied = 0, hWinSteps = 0, hWinStart = 0;
+function applyH(h) { // 接触の硬さは刻み幅に合わせてスケール（細かい刻みでも貫通しない）
+  if (h === hApplied) return; hApplied = h;
+  const k = 1e7 * (FIXED / h) ** 2, cm = world.defaultContactMaterial; cm.contactEquationStiffness = k; cm.frictionEquationStiffness = k;
+}
+let spawnOn = false;
+/** 1ステップ = 固定量の注ぎ + 物理 固定1/60秒 + 停止判定。端末が実時間で完了できるだけ連続で呼ばれる（回数の上限なし）。 */
+function simStep(h) {
+  if (spawnOn && autoPour) { spawnAcc += M.pour; while (spawnAcc >= 1) { spawnCat(); spawnAcc -= 1; } }
+  applyH(h); world.step(h);
+  const R2 = (M.R - 0.02) ** 2, top = M.H + M.r * 0.5;
+  for (let j = live.length - 1; j >= 0; j--) {
+    const b = live[j], p = b.position;
+    if (p.y < -3) { removeCat(b); continue; }
     const v = b.velocity;
     if (v.x * v.x + v.y * v.y + v.z * v.z < FREEZE_V2 && b.angularVelocity.lengthSquared() < 3) {
-      if (++b.nbSlow > FREEZE_STEPS) { b.type = CANNON.Body.STATIC; b.mass = 0; b.updateMassProperties(); b.velocity.setZero(); b.angularVelocity.setZero(); b.aabbNeedsUpdate = true; b.nbFrozen = true; b.nbIn = inJar; }
+      if ((b.nbSlow += h) > FREEZE_T) {
+        b.type = CANNON.Body.STATIC; b.mass = 0; b.updateMassProperties(); b.velocity.setZero(); b.angularVelocity.setZero(); b.aabbNeedsUpdate = true; b.nbFrozen = true;
+        b.nbIn = p.y > 0.2 && p.y < top && p.x * p.x + p.z * p.z < R2; if (b.nbIn) frozenIn++;
+        const lj = b.nbLive, lastL = live[live.length - 1]; live[lj] = lastL; lastL.nbLive = lj; live.pop();
+        // 固定した瞬間の姿勢を描画用に1度だけ書き出す
+        writeMatrix(b);
+      }
     } else b.nbSlow = 0;
   }
-  cats.instanceMatrix.clearUpdateRanges(); cats.instanceMatrix.needsUpdate = true;
+  stepCount++; totalSteps++;
+}
+function writeMatrix(b) {
+  const arr = cats.instanceMatrix.array, i = b.nbIdx, p = b.position, q = b.quaternion, s = catScale[i] * 1.08;
+  const x = q.x, y = q.y, z = q.z, w = q.w, x2 = x + x, y2 = y + y, z2 = z + z;
+  const xx = x * x2, xy = x * y2, xz = x * z2, yy = y * y2, yz = y * z2, zz = z * z2, wx = w * x2, wy = w * y2, wz = w * z2;
+  const o = i * 16;
+  arr[o] = (1 - (yy + zz)) * s; arr[o + 1] = (xy + wz) * s; arr[o + 2] = (xz - wy) * s; arr[o + 3] = 0;
+  arr[o + 4] = (xy - wz) * s; arr[o + 5] = (1 - (xx + zz)) * s; arr[o + 6] = (yz + wx) * s; arr[o + 7] = 0;
+  arr[o + 8] = (xz + wy) * s; arr[o + 9] = (yz - wx) * s; arr[o + 10] = (1 - (xx + yy)) * s; arr[o + 11] = 0;
+  arr[o + 12] = p.x; arr[o + 13] = p.y; arr[o + 14] = p.z; arr[o + 15] = 1;
+}
+/** 描画前: 動いているねこの行列を書き、瓶の中の数を数える。GPUへはねこ数ぶんだけ送る。 */
+function syncInstances() {
+  const R2 = (M.R - 0.02) ** 2, top = M.H + M.r * 0.5; let cnt = frozenIn;
+  for (let j = 0; j < live.length; j++) { const b = live[j], p = b.position; writeMatrix(b); if (p.y > 0.2 && p.y < top && p.x * p.x + p.z * p.z < R2) cnt++; }
+  const n = bodies.length;
+  cats.instanceMatrix.clearUpdateRanges(); if (n) { cats.instanceMatrix.addUpdateRange(0, n * 16); cats.instanceMatrix.needsUpdate = true; }
+  if (dirtyHi >= dirtyLo) { for (const at of [instCol1, instCol2, instCol3, instParams, instShape]) { at.clearUpdateRanges(); at.addUpdateRange(dirtyLo * at.itemSize, (dirtyHi - dirtyLo + 1) * at.itemSize); at.needsUpdate = true; } dirtyLo = 1e9; dirtyHi = -1; }
   inside = cnt;
 }
+// シミュレーション用ループ: rAF とは別に、MessageChannel で短い塊(約4ms)ずつ連続して回す（描画・入力にも隙間を空ける）。
+const SIM_CHUNK_MS = 4;
+const mc = new MessageChannel();
+let simRunning = false;
+function simChunk() {
+  if (!simRunning) return;
+  if (state !== 'run') { simRunning = false; return; }
+  if (document.visibilityState !== 'visible') { setTimeout(simChunk, 200); return; }
+  const t0 = performance.now(), endAt = runStart + RUN_SEC * 1000;
+  if (t0 >= endAt) { simRunning = false; return; }
+  const until = t0 + SIM_CHUNK_MS;
+  let now;
+  if (t0 - hWinStart > 600) { hWinStart = t0; hWinSteps = 0; } // 一時停止後などは測り直し
+  do { simStep(hSim); hWinSteps++; now = performance.now(); } while (now < until && now < endAt);
+  if (now - hWinStart >= 250) { hSim = Math.max(H_MIN, Math.min(FIXED, (now - hWinStart) / 1000 / hWinSteps)); hWinStart = now; hWinSteps = 0; }
+  mc.port2.postMessage(0);
+}
+mc.port1.onmessage = simChunk;
+function startSim() { if (simRunning) return; simRunning = true; spawnOn = true; hSim = 1 / 240; hWinStart = performance.now(); hWinSteps = 0; mc.port2.postMessage(0); }
 
 /* ---------- input: move the bucket ---------- */
 const ray = new THREE.Raycaster(), plane = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0), hit = new THREE.Vector3(), ndc = new THREE.Vector2();
@@ -296,7 +343,7 @@ function startCountdown() {
   $('result').classList.remove('show');
   $('mode-badge').textContent = M.label;
   inside = 0; runKinds = new Set(); nextMilestone = 0; bestBroken = false; prevBest = bests[curMode] || 0; token = null;
-  spawnAcc = 0; bucketX = bucketTarget = 0; bucketVel = 0; bucketRot = 0; fpsSum = 0; fpsSamples = 0;
+  spawnAcc = 0; spawnOn = false; bucketX = bucketTarget = 0; bucketVel = 0; bucketRot = 0; fpsSum = 0; fpsSamples = 0;
   if (!autoPour) toggleAuto();
   updateHud(RUN_SEC);
   rank.startRun(curMode).then((r) => { if (r && r.ok) token = r.token; else token = null; });
@@ -305,7 +352,7 @@ function startCountdown() {
   seq.forEach((s, i) => setTimeout(() => {
     if (state !== 'count') return;
     cd.innerHTML = `<span class="cd-num ${i === 3 ? 'go' : ''}">${s}</span>`; fx.beep(i === 3 ? 0 : 1);
-    if (i === 3) { fx.confetti(60, innerWidth / 2, innerHeight * 0.4); setTimeout(() => cd.classList.remove('show'), 600); state = 'run'; runStart = performance.now(); stepWinStart = runStart; stepCount = 0; fx.meow(); }
+    if (i === 3) { fx.confetti(60, innerWidth / 2, innerHeight * 0.4); setTimeout(() => cd.classList.remove('show'), 600); state = 'run'; runStart = performance.now(); stepWinStart = runStart; stepCount = 0; totalSteps = 0; startSim(); fx.meow(); }
   }, i * 850));
 }
 
@@ -317,7 +364,7 @@ function updateHud(left) {
   $('hud-time').textContent = left.toFixed(1); $('hud-time').classList.toggle('hurry', left <= 10);
   $('hud-best').textContent = Math.max(prevBest, bestBroken ? inside : 0) + '匹';
   $('hud-fps').textContent = Math.round(fpsEma) + ' FPS';
-  $('hud-rate').textContent = (M.pour * stepsPerSec).toFixed(1) + '匹/秒・' + Math.round(stepsPerSec) + 'step/秒';
+  $('hud-rate').textContent = (M.pour * stepsPerSec).toFixed(1) + '匹/秒・' + Math.round(stepsPerSec) + ' step/秒';
 }
 
 async function finishRun() {
@@ -342,9 +389,7 @@ async function finishRun() {
   else $('r-rank').textContent = r.offline ? '通信できませんでした。次回ランキングを開いたときに再送します' : (r.message || rank.FAIL_MSG);
 }
 
-/* ---------- main loop ---------- */
-// 1フレーム = 物理 固定1/60秒 を1回 + 固定量(M.pour)の注ぎ。上限・取り戻し・自動調整なし。タイマーだけ実時間。
-const FIXED = 1 / 60;
+/* ---------- main loop (render + UI only; the simulation runs in simChunk) ---------- */
 function loop(now) {
   requestAnimationFrame(loop);
   const dtMs = lastT ? Math.min(250, now - lastT) : 16.7; lastT = now; const dt = dtMs / 1000;
@@ -360,14 +405,9 @@ function loop(now) {
   bucketRot += (tiltTarget - bucketRot) * Math.min(1, dt * 10);
   if (bucket) { bucket.position.x = bucketX; bucket.rotation.z = bucketRot; bucket.position.y = M.H + 2.5 + Math.sin(now / 400) * 0.04; }
   let left = RUN_SEC;
-  if (state === 'run') left = Math.max(0, RUN_SEC - (now - runStart) / 1000); // timer = real wall clock
+  if (state === 'run') { left = Math.max(0, RUN_SEC - (performance.now() - runStart) / 1000); fpsSum += Math.min(1 / dt, 1000); fpsSamples++; } // timer = real wall clock
   if (world) {
-    if (state === 'run' && left > 0) {
-      stepCount++;
-      fpsSum += Math.min(1 / dt, 1000); fpsSamples++;
-      if (autoPour) { spawnAcc += M.pour; while (spawnAcc >= 1) { spawnCat(); spawnAcc -= 1; } }
-    }
-    world.step(FIXED); // exactly one fixed step per rendered frame
+    if (state !== 'run') { spawnOn = false; simStep(FIXED); } // タイトル/カウントダウン/結果画面: 描画1回につき1ステップ
     syncInstances();
     catMat.uniforms.uTime.value = now / 1000; catMat.uniforms.uAnimFrom.value = 0;
   }
@@ -435,4 +475,4 @@ buildWorld(curMode); refreshTitle(); show('screen-title');
 let demoT = 0;
 setInterval(() => { if (state === 'title' && bodies.length < 40 && document.visibilityState === 'visible') spawnCat(); }, 450);
 requestAnimationFrame(loop);
-window.__nb = { get state() { return state; }, get inside() { return inside; }, get cats() { return bodies.length; }, get rate() { return M.pour; }, get ticks() { return stepCount; }, get bucketRot() { return bucketRot; }, get device() { return deviceName; }, get token() { return token; }, kindInfo };
+window.__nb = { get state() { return state; }, get inside() { return inside; }, get cats() { return bodies.length; }, get rate() { return M.pour; }, get ticks() { return totalSteps; }, get bucketRot() { return bucketRot; }, get device() { return deviceName; }, get token() { return token; }, kindInfo };
