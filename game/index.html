@@ -5,7 +5,7 @@
 <!--nk-autoupdate--><script>
 /* 自動更新: 新しい版が公開されたら、安全なとき（タイトル画面など・試合中でない）だけ自動で読み込み直す。記録(localStorage)には触れない。 */
 (function () {
-  var PAGE_LABEL = '2026-12-06 18:40:11';
+  var PAGE_LABEL = '2026-12-06 19:07:02';
   var URL = '/nekobin-bench/version.json', KEY = 'nkReloadFor:nekobin-bench', EVERY = 60;
   function safe() { try { return !!(document.querySelector('#screen-title.active, #screen-ranking.active') && !(document.activeElement && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName))); } catch (e) { return false; } }
   var busy = false;
@@ -33,7 +33,7 @@
   <title>ねこ瓶ベンチ｜3D ねこベンチマーク</title>
   <meta name="description" content="1000種類のねこを瓶に注ぐ3D物理ベンチマーク。60秒で何匹注げるか、端末の性能で勝負！あふれたねこも全部カウント。" />
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22%3E%3Ctext y=%22.9em%22 font-size=%2290%22%3E%F0%9F%90%B1%3C/text%3E%3C/svg%3E" />
-  <link rel="stylesheet" href="css/style.css?v=20261206184011" />
+  <link rel="stylesheet" href="css/style.css?v=20261206190702" />
 </head>
 <body>
   <canvas id="c"></canvas>
@@ -82,7 +82,7 @@
         <p class="r-mode" id="r-mode">モバイル版</p>
         <div class="r-score"><small>注いだ数</small><b id="r-score">0</b><span>匹</span></div>
         <dl>
-          <dt>瓶の充填</dt><dd id="r-pct">0%</dd>
+          <dt>金魚鉢の充填</dt><dd id="r-pct">0%</dd>
           <dt>ベスト</dt><dd id="r-best">0匹</dd>
           <dt>種類</dt><dd id="r-kinds">0種</dd>
           <dt>平均FPS</dt><dd id="r-fps">0</dd>
@@ -112,6 +112,6 @@
     </div>
   </section>
 
-  <script type="module" src="js/main.js?v=20261206184011"></script>
+  <script type="module" src="js/main.js?v=20261206190702"></script>
 </body>
 </html>

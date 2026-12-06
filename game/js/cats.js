@@ -1,4 +1,4 @@
-// ねこ瓶ベンチ — 1000 kinds of cats, 30 facial expressions (canvas atlas), 30 motions (vertex shader).
+// ねこ瓶ベンチ — 1000 kinds of cats, 48 facial expressions (canvas atlas), 30 land + 18 swim motions (vertex shader).
 // Everything is drawn by ONE InstancedMesh + ONE ShaderMaterial so thousands of cats stay cheap.
 import * as THREE from './vendor/three.module.min.js';
 
@@ -15,11 +15,18 @@ const ACC_COL = [0xe8453c, 0x3b82f6, 0xf59e0b, 0x10b981, 0xec4899, 0x8b5cf6, 0xf
 
 export const FACES = ['にっこり', 'ねむねむ', 'びっくり', '＞＿＜', 'ドヤ', 'なみだ', 'ハート目', 'キラキラ', 'ウインク', 'ぷんぷん',
   'まる目', 'てへぺろ', 'うっとり', 'くるくる', 'バタンキュー', 'ジト目', 'にやり', 'しょんぼり', 'あくび', 'ぽかーん',
-  'ほし目', 'おおわらい', 'ぐっすり', 'キリッ', 'あせあせ', 'ぷくー', 'びえーん', 'ちゅー', 'ぼーっ', 'ねこ目'];
+  'ほし目', 'おおわらい', 'ぐっすり', 'キリッ', 'あせあせ', 'ぷくー', 'びえーん', 'ちゅー', 'ぼーっ', 'ねこ目',
+  'あわくち', 'もぐり目', 'ぷくあわ', 'すいすい', 'ぬれぬれ', 'がぼがぼ', 'にこあわ', 'とじめもぐり',
+  'ほっぺぷく', 'しぶき', 'きんぎょ目', 'ふーあわ', 'びしょびしょ', 'きょろ水中', 'にこもぐり', 'ちゅーあわ',
+  'うきわ目', 'ぱちぱち'];
 export const MOTIONS = ['いきする', 'しっぽふりふり', 'しっぽくるくる', 'みみピクッ', 'くびかしげ', 'いやいや', 'うなずき', 'てあしバタバタ',
   'ぽよんぽよん', 'むにゅー', 'くねくね', 'くるりん', 'のびー', 'まるまる', 'あくびのけぞり', 'ぷるぷるゼリー', 'ぶるぶる', 'ダンス',
   'ふみふみ', 'しっぽプロペラ', 'あたまゆらゆら', 'ごろーん', 'ふくらむ', 'みみペタン', 'こうばこずわり', 'おいでおいで', 'ゆらゆら',
-  'ぴょんぴょん', 'しっぽとみみ', 'ドキドキ'];
+  'ぴょんぴょん', 'しっぽとみみ', 'ドキドキ',
+  '犬かき', 'あおむけ浮き', 'ダイビング', 'あわふき', 'ばしゃばしゃ', '水中スピン', '水面ふるふる', '平泳ぎキック',
+  'すいすい滑空', 'ごろりんロール', '壁沿いすいすい', '急浮上', 'もぐりこみ', 'ぱたぱたキック', 'ゆらゆら浮遊', 'らせん泳ぎ',
+  'びゅんとダッシュ', 'ひらりターン'];
+export const LAND_MOTIONS = 30, SWIM_MOTIONS = 18, FACE_COLS = 6, FACE_ROWS = 8, LAND_FACES = 30, SWIM_FACES = 18;
 
 function hash(n) { n = (n ^ 61) ^ (n >>> 16); n = (n + (n << 3)) | 0; n ^= n >>> 4; n = Math.imul(n, 0x27d4eb2d); n ^= n >>> 15; return n >>> 0; }
 
@@ -40,17 +47,18 @@ export function kindInfo(id) {
 
 /* ---------- face atlas (6 × 5 cells) ---------- */
 export function makeFaceAtlas() {
-  const S = 128, C = 6, R = 5;
+  const S = 256, C = FACE_COLS, R = FACE_ROWS, unit = 128;
   const cv = document.createElement('canvas'); cv.width = S * C; cv.height = S * R;
   const g = cv.getContext('2d');
   const ink = '#3a2418';
-  for (let i = 0; i < 30; i++) {
-    g.save(); g.translate((i % C) * S, Math.floor(i / C) * S);
-    drawFace(g, i, S, ink);
+  g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high';
+  for (let i = 0; i < C * R; i++) {
+    g.save(); g.translate((i % C) * S, Math.floor(i / C) * S); g.scale(S / unit, S / unit);
+    drawFace(g, i, unit, ink);
     g.restore();
   }
   const tex = new THREE.CanvasTexture(cv);
-  tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 2; tex.generateMipmaps = true;
+  tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8; tex.generateMipmaps = true; tex.minFilter = THREE.LinearMipmapLinearFilter;
   return tex;
 }
 function drawFace(g, i, S, ink) {
@@ -98,6 +106,25 @@ function drawFace(g, i, S, ink) {
     case 27: arcDown(L, EY); arcDown(Rr, EY); g.beginPath(); g.arc(cx, MY, 5, -Math.PI / 2, Math.PI / 2); g.arc(cx, MY + 10, 5, -Math.PI / 2, Math.PI / 2); g.stroke(); heart(S * 0.86, S * 0.18, 8); blush(); break;
     case 28: g.lineWidth = 3; [L, Rr].forEach((x) => { g.beginPath(); g.arc(x, EY, 9, 0, 7); g.stroke(); }); g.lineWidth = S * 0.045; line(cx - 6, MY + 6, cx + 6, MY + 6); break;
     case 29: [L, Rr].forEach((x) => { g.save(); g.fillStyle = '#d6b21a'; g.beginPath(); g.ellipse(x, EY, 12, 13, 0, 0, 7); g.fill(); g.fillStyle = ink; g.beginPath(); g.ellipse(x, EY, 3, 11, 0, 0, 7); g.fill(); g.restore(); }); nose(); omega(); break;
+    case 30: arcUp(L, EY); arcUp(Rr, EY); nose(); omega(); g.save(); g.fillStyle = 'rgba(120,200,255,.7)'; for (const [x, y, rr] of [[cx + 16, MY - 8, 5], [cx + 22, MY - 20, 3.5], [cx + 28, MY - 30, 2.5]]) { g.beginPath(); g.arc(x, y, rr, 0, 7); g.fill(); } g.restore(); blush(); break;
+    case 31: [L, Rr].forEach((x) => { g.beginPath(); g.arc(x, EY, S * 0.1, 0, 7); g.stroke(); dot(x, EY + 2, 4); }); nose(); line(cx - 8, MY + 2, cx + 8, MY + 2); break;
+    case 32: eyeDot(); nose(); g.save(); g.fillStyle = 'rgba(255,140,160,.8)'; g.beginPath(); g.arc(S * 0.2, S * 0.6, S * 0.12, 0, 7); g.arc(S * 0.8, S * 0.6, S * 0.12, 0, 7); g.fill(); g.fillStyle = 'rgba(120,200,255,.75)'; g.beginPath(); g.arc(cx, MY - 2, 6, 0, 7); g.arc(cx + 10, MY - 14, 4, 0, 7); g.fill(); g.restore(); break;
+    case 33: arcUp(L, EY); arcUp(Rr, EY); nose(); omega(); blush(); g.save(); g.strokeStyle = 'rgba(80,180,255,.8)'; g.lineWidth = 2; for (let k = 0; k < 3; k++) { g.beginPath(); g.arc(S * 0.82, S * 0.2 + k * 8, 5 + k, 0.2, 2.2); g.stroke(); } g.restore(); break;
+    case 34: line(L - 10, EY, L + 10, EY + 2); line(Rr - 10, EY + 2, Rr + 10, EY); nose(); omega(); g.save(); g.fillStyle = 'rgba(90,190,255,.55)'; for (const [x, y] of [[30, 20], [98, 16], [64, 10], [20, 40]]) { g.beginPath(); g.ellipse(x, y, 4, 6, 0, 0, 7); g.fill(); } g.restore(); break;
+    case 35: eyeDot(S * 0.09); g.save(); g.fillStyle = '#3a7ad9'; g.beginPath(); g.arc(cx, MY + 4, 8, 0, 7); g.fill(); g.fillStyle = '#7ec8ff'; g.beginPath(); g.arc(cx, MY + 2, 4, 0, 7); g.fill(); g.restore(); blush(); break;
+    case 36: arcUp(L, EY); arcUp(Rr, EY); nose(); omega(); blush(0.7); g.save(); g.fillStyle = 'rgba(130,210,255,.7)'; g.beginPath(); g.arc(cx + 8, MY - 6, 4, 0, 7); g.arc(S * 0.84, S * 0.22, 5, 0, 7); g.fill(); g.restore(); break;
+    case 37: line(L - 11, EY - 2, L + 11, EY - 2); line(Rr - 11, EY - 2, Rr + 11, EY - 2); nose(); line(cx - 6, MY + 4, cx + 6, MY + 4); break;
+    case 38: eyeDot(); nose(); g.save(); g.fillStyle = 'rgba(255,130,150,.7)'; g.beginPath(); g.arc(S * 0.18, S * 0.58, S * 0.13, 0, 7); g.arc(S * 0.82, S * 0.58, S * 0.13, 0, 7); g.fill(); g.restore(); omega(); break;
+    case 39: arcUp(L, EY); arcUp(Rr, EY); nose(); g.save(); g.strokeStyle = '#5ab4ff'; g.lineWidth = 3; g.beginPath(); for (let k = 0; k < 5; k++) g.lineTo(cx - 10 + k * 5, MY + (k % 2 ? 10 : 2)); g.stroke(); g.restore(); break;
+    case 40: [L, Rr].forEach((x) => { g.save(); g.fillStyle = '#2aa0c8'; g.beginPath(); g.ellipse(x, EY, 11, 13, 0, 0, 7); g.fill(); g.fillStyle = '#fff'; g.beginPath(); g.ellipse(x, EY, 7, 8, 0, 0, 7); g.fill(); g.fillStyle = ink; dot(x, EY, 3.5); g.restore(); }); nose(); omega(); break;
+    case 41: arcUp(L, EY); arcUp(Rr, EY); nose(); g.save(); g.fillStyle = 'rgba(110,200,255,.8)'; g.beginPath(); g.ellipse(cx, MY + 2, 7, 5, 0, 0, 7); g.ellipse(cx + 12, MY - 12, 5, 4, 0, 0, 7); g.ellipse(cx + 20, MY - 24, 3.5, 3, 0, 0, 7); g.fill(); g.restore(); break;
+    case 42: eyeDot(); tear(L, EY + 8, S * 0.2); tear(Rr, EY + 8, S * 0.2); nose(); omega(); g.save(); g.fillStyle = 'rgba(80,170,255,.4)'; g.fillRect(8, 8, 112, 112); g.restore(); break;
+    case 43: [L, Rr].forEach((x) => { g.beginPath(); g.arc(x, EY, 10, 0, 7); g.stroke(); dot(x + 2, EY, 3); }); nose(); omega(); blush(); break;
+    case 44: arcUp(L, EY); arcUp(Rr, EY); nose(); omega(); blush(); g.save(); g.fillStyle = 'rgba(100,200,255,.75)'; g.beginPath(); g.arc(cx - 4, MY - 8, 3, 0, 7); g.arc(S * 0.22, S * 0.2, 4, 0, 7); g.arc(S * 0.8, S * 0.18, 5, 0, 7); g.fill(); g.restore(); break;
+    case 45: heart(L, EY, S * 0.08, '#5ad0ff'); heart(Rr, EY, S * 0.08, '#5ad0ff'); nose(); omega(); blush(); break;
+    case 46: star(L, EY, S * 0.09, '#7ec8ff'); star(Rr, EY, S * 0.09, '#7ec8ff'); nose(); omega(); break;
+    case 47: arcUp(L, EY); eyeDot(); nose(); omega(); g.save(); g.fillStyle = 'rgba(120,200,255,.7)'; g.beginPath(); g.arc(S * 0.78, S * 0.2, 6, 0, 7); g.arc(S * 0.88, S * 0.1, 3, 0, 7); g.fill(); g.restore(); break;
+
   }
 }
 
@@ -121,22 +148,46 @@ function merge(list) {
   g.setIndex(new THREE.BufferAttribute(idx, 1));
   return g;
 }
-export function makeCatGeometry() {
+function bendTail(g, amount) {
+  const pos = g.attributes.position, h = g.parameters?.height || 0.8;
+  for (let i = 0; i < pos.count; i++) {
+    const y = pos.getY(i), t = (y + h * 0.5) / h;
+    pos.setZ(i, pos.getZ(i) - amount * t * t);
+  }
+  g.computeVertexNormals();
+  return g;
+}
+/** hi = なめらかな高ポリ、lo = 数が増えたとき用の軽量版。見た目の比率は同じ。 */
+export function makeCatGeometry(lod = 'hi') {
+  const hi = lod !== 'lo';
+  const sw = hi ? 24 : 10, sh = hi ? 16 : 7, ew = hi ? 12 : 5, tw = hi ? 10 : 5, th = hi ? 8 : 3, pw = hi ? 12 : 6, ph = hi ? 8 : 4;
   const L = [];
   const add = (geo, id, f) => { if (f) f(geo); L.push([geo, id]); };
-  add(new THREE.SphereGeometry(0.6, 12, 8), 0, (g) => g.scale(1, 0.82, 0.95).translate(0, -0.36, -0.02));
-  add(new THREE.SphereGeometry(0.6, 14, 10), 1, (g) => g.scale(1.08, 0.95, 1).translate(0, 0.2, 0.04));
-  for (const s of [-1, 1]) add(new THREE.ConeGeometry(0.2, 0.34, 5), 2, (g) => g.rotateZ(-s * 0.35).translate(s * 0.36, 0.78, 0.0));
-  add(new THREE.CylinderGeometry(0.075, 0.1, 0.7, 5, 4), 3, (g) => g.translate(0, 0.35, 0).rotateX(-0.6).translate(0, -0.5, -0.5));
-  for (const [x, z] of [[-0.3, 0.32], [0.3, 0.32], [-0.33, -0.22], [0.33, -0.22]]) add(new THREE.SphereGeometry(0.15, 6, 4), 4, (g) => g.scale(1, 0.75, 1.15).translate(x, -0.78, z));
+  add(new THREE.SphereGeometry(0.6, sw, sh), 0, (g) => g.scale(1, 0.82, 0.95).translate(0, -0.36, -0.02));
+  add(new THREE.SphereGeometry(0.6, hi ? 28 : 12, hi ? 20 : 8), 1, (g) => g.scale(1.08, 0.95, 1).translate(0, 0.2, 0.04));
+  // まるい耳（外側＋内側のピンク）
+  for (const s of [-1, 1]) {
+    add(new THREE.ConeGeometry(0.2, 0.36, ew), 2, (g) => g.scale(1, 1, 0.72).rotateZ(-s * 0.35).translate(s * 0.36, 0.78, 0.0));
+    add(new THREE.ConeGeometry(0.11, 0.22, Math.max(5, ew - 2)), 2, (g) => g.scale(1, 1, 0.55).rotateZ(-s * 0.35).translate(s * 0.36, 0.72, 0.06));
+  }
+  add(bendTail(new THREE.CylinderGeometry(0.055, 0.11, 0.8, tw, th), 0.42), 3, (g) => g.translate(0, 0.4, 0).rotateX(-0.55).translate(0, -0.5, -0.5));
+  add(new THREE.SphereGeometry(0.09, pw, ph), 3, (g) => g.translate(0, -0.42, -1.02)); // しっぽの先
+  for (const [x, z] of [[-0.3, 0.32], [0.3, 0.32], [-0.33, -0.22], [0.33, -0.22]]) {
+    add(new THREE.SphereGeometry(0.15, pw, ph), 4, (g) => g.scale(1, 0.72, 1.15).translate(x, -0.78, z));
+    if (hi) {
+      for (const [dx, dz] of [[-0.07, 0.08], [0.0, 0.11], [0.07, 0.08]]) {
+        add(new THREE.SphereGeometry(0.045, 8, 6), 4, (g) => g.scale(1, 0.7, 1).translate(x + dx, -0.82, z + dz));
+      }
+    }
+  }
   add(new THREE.PlaneGeometry(0.98, 0.98), 5, (g) => g.translate(0, 0.17, 0.66));
-  add(new THREE.TorusGeometry(0.47, 0.065, 4, 12), 6, (g) => g.rotateX(Math.PI / 2).translate(0, -0.2, 0.0));
-  add(new THREE.SphereGeometry(0.09, 6, 4), 7, (g) => g.translate(0, -0.3, 0.5));
-  for (const s of [-1, 1]) add(new THREE.SphereGeometry(0.13, 6, 4), 8, (g) => g.scale(1.2, 0.75, 0.5).translate(s * 0.14 + 0.32, 0.68, 0.2));
-  add(new THREE.ConeGeometry(0.28, 0.55, 8), 9, (g) => g.rotateZ(0.2).translate(-0.06, 0.98, 0.02));
-  add(new THREE.CylinderGeometry(0.27, 0.22, 0.2, 8, 1, true), 10, (g) => g.translate(0, 0.84, 0.02));
+  add(new THREE.TorusGeometry(0.47, 0.065, hi ? 10 : 4, hi ? 24 : 12), 6, (g) => g.rotateX(Math.PI / 2).translate(0, -0.2, 0.0));
+  add(new THREE.SphereGeometry(0.09, hi ? 12 : 6, hi ? 8 : 4), 7, (g) => g.translate(0, -0.3, 0.5));
+  for (const s of [-1, 1]) add(new THREE.SphereGeometry(0.13, hi ? 12 : 6, hi ? 8 : 4), 8, (g) => g.scale(1.2, 0.75, 0.5).translate(s * 0.14 + 0.32, 0.68, 0.2));
+  add(new THREE.ConeGeometry(0.28, 0.55, hi ? 16 : 8), 9, (g) => g.rotateZ(0.2).translate(-0.06, 0.98, 0.02));
+  add(new THREE.CylinderGeometry(0.27, 0.22, 0.2, hi ? 16 : 8, 1, true), 10, (g) => g.translate(0, 0.84, 0.02));
   const geo = merge(L);
-  geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1.2);
+  geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1.25);
   return geo;
 }
 
@@ -200,6 +251,25 @@ void main(){
     if (m == 28) { if (tail) { vec3 q = p - tp; q.xy = rot(sin(t * 7.0) * 0.5) * q.xy; p = tp + q; } if (ears) p.y += sin(t * 9.0) * 0.04; }
     if (m == 29) { float b = pow(max(0.0, sin(t * 7.0)), 8.0); p *= 1.0 + b * 0.1; }
     if (m == 0) { float s = sin(t * 2.0) * 0.03; p.y *= 1.0 + s; p.xz *= 1.0 - s * 0.5; }
+    // --- swim motions (30+) ---
+    if (m == 30) { if (paws) { p.y += sin(t * 16.0 + sign(p.x) * 1.6) * 0.16; p.z += cos(t * 16.0 + p.x) * 0.08; } p.y += sin(t * 8.0) * 0.04; } // 犬かき
+    if (m == 31) { p.yz = rot(1.15 + sin(t * 1.4) * 0.08) * p.yz; n.yz = rot(1.15) * n.yz; p.y += sin(t * 2.0) * 0.05; } // あおむけ
+    if (m == 32 && headish) { vec3 q = p - hp; q.yz = rot(-0.5 + sin(t * 3.0) * 0.2) * q.yz; p = hp + q; p.xz *= 0.92; p.y *= 1.08; } // ダイビング
+    if (m == 33 && headish) { p.x *= 1.0 + max(0.0, sin(t * 6.0)) * 0.12; } // あわふき
+    if (m == 34 && paws) { p.y += abs(sin(t * 18.0 + sign(p.x))) * 0.2; p.x += sin(t * 18.0) * 0.08; } // ばしゃばしゃ
+    if (m == 35) { p.xz = rot(t * 5.0) * p.xz; n.xz = rot(t * 5.0) * n.xz; } // 水中スピン
+    if (m == 36) { p.x += sin(t * 28.0) * 0.05; p.y += cos(t * 26.0) * 0.04; if (ears) p.y += sin(t * 20.0) * 0.05; } // ふるふる
+    if (m == 37 && paws) { float k = max(0.0, sin(t * 7.0)); p.x += sign(p.x) * k * 0.16; p.z += (1.0 - k) * 0.1; p.y += k * 0.08; } // 平泳ぎ
+    if (m == 38) { p.y += sin(t * 1.6) * 0.03; p.xz *= 1.0 + sin(t * 1.6) * 0.04; p.y *= 1.0 - sin(t * 1.6) * 0.04; } // 滑空
+    if (m == 39) { p.xz = rot(t * 3.2) * p.xz; n.xz = rot(t * 3.2) * n.xz; p.yz = rot(sin(t * 1.2) * 0.4) * p.yz; } // ロール
+    if (m == 40) { p.xy = rot(sin(t * 2.0) * 0.2) * p.xy; n.xy = rot(sin(t * 2.0) * 0.2) * n.xy; if (paws) p.y += sin(t * 10.0 + p.x) * 0.08; } // 壁沿い
+    if (m == 41) { float h = max(0.0, sin(t * 4.0)); p.y += h * h * 0.28; p.xz *= 1.0 - h * 0.08; } // 急浮上
+    if (m == 42) { float s = max(0.0, sin(t * 2.2)); p *= 1.0 - s * 0.14; if (headish) { vec3 q = p - hp; q.yz = rot(-s * 0.5) * q.yz; p = hp + q; } } // もぐり
+    if (m == 43 && paws) { p.y += sin(t * 14.0 + p.z * 4.0) * 0.14; p.z += cos(t * 14.0) * 0.09; } // キック
+    if (m == 44) { p.y += sin(t * 1.8) * 0.07; p.x += sin(t * 1.1) * 0.04; p.xz *= 1.0 + sin(t * 2.0) * 0.03; } // 浮遊
+    if (m == 45) { p.xz = rot(t * 2.4) * p.xz; n.xz = rot(t * 2.4) * n.xz; p.y += sin(t * 2.4) * 0.1; } // らせん
+    if (m == 46) { float d = pow(max(0.0, sin(t * 5.0)), 4.0); p.z += d * 0.18; p.xz *= 1.0 - d * 0.08; } // ダッシュ
+    if (m == 47) { p.xz = rot(sin(t * 3.5) * 0.7) * p.xz; n.xz = rot(sin(t * 3.5) * 0.7) * n.xz; if (tail) { vec3 q = p - tp; q.xy = rot(sin(t * 8.0) * 0.5) * q.xy; p = tp + q; } } // ターン
   }
   p *= 1.0 - hide;
   vec4 wp = modelMatrix * instanceMatrix * vec4(p, 1.0);
@@ -222,7 +292,7 @@ void main(){
   int part = int(vPart + 0.5); int pat = int(vPat + 0.5);
   if (part == 5) {
     float f = floor(vFace + 0.5);
-    vec2 uv = (vec2(mod(f, 6.0), floor(f / 6.0)) + vec2(vUv.x, 1.0 - vUv.y)) / vec2(6.0, 5.0);
+    vec2 uv = (vec2(mod(f, 6.0), floor(f / 6.0)) + vec2(vUv.x, 1.0 - vUv.y)) / vec2(6.0, 8.0);
     vec4 t = texture2D(uFaces, vec2(uv.x, 1.0 - uv.y));
     if (t.a < 0.45) discard;
     gl_FragColor = vec4(t.rgb, 1.0); return;
@@ -238,17 +308,28 @@ void main(){
     else if (pat == 7) { col = mix(vC1, vC2, step(0.5, noise(p * 6.0))); col = mix(col, vec3(0.2, 0.14, 0.1), step(0.72, noise(p * 9.0 + 4.0)) * 0.6); }
     else if (pat == 8) { if (paw || (tail && p.y > -0.05) || (p.z > 0.4 && p.y < -0.2 && p.y > -0.55)) col = W; }
     else if (pat == 9) { if ((head && p.z > 0.0 && p.y < 0.36 - abs(p.x) * 1.1) || (!head && p.y < -0.3 && !tail) || paw) col = W; }
-    if (ear) col = mix(col, vec3(1.0, 0.7, 0.75), smoothstep(0.1, 0.0, abs(p.z - 0.12)) * 0.0);
-  } else if (part == 7 || part == 10) { col = vec3(1.0, 0.8, 0.22); }
+    if (ear) {
+      float inner = smoothstep(0.16, 0.02, length(vec2(abs(p.x) - 0.36, p.y - 0.70))) * smoothstep(-0.02, 0.08, p.z);
+      col = mix(col, vec3(1.0, 0.72, 0.78), inner * 0.9);
+    }
+    if (paw) {
+      float pad = smoothstep(0.12, 0.02, length(vec2(p.x - sign(p.x) * 0.3, p.z))) * smoothstep(-0.7, -0.85, p.y);
+      col = mix(col, vec3(1.0, 0.72, 0.78), pad * 0.55);
+    }
+  } else if (part == 7 || part == 10) { col = vec3(1.0, 0.82, 0.25); }
   else if (part == 9) { col = mix(vC3, W, step(0.5, fract(p.y * 7.0))); }
   else { col = vC3; }
   vec3 n = normalize(vN); vec3 v = normalize(vView);
-  vec3 L = normalize(vec3(0.4, 0.85, 0.55));
-  float dif = max(dot(n, L), 0.0);
+  vec3 L = normalize(vec3(0.4, 0.9, 0.55));
+  float wrap = max(dot(n, L) * 0.55 + 0.45, 0.0);
   float hemi = 0.5 + 0.5 * n.y;
-  float rim = pow(1.0 - max(dot(n, v), 0.0), 3.0);
-  vec3 c = col * (0.42 + 0.22 * hemi + 0.62 * dif) + vec3(1.0, 0.92, 0.8) * rim * 0.22;
-  float spec = pow(max(dot(reflect(-L, n), v), 0.0), 24.0) * 0.12;
+  float ao = 0.78 + 0.22 * smoothstep(-0.9, 0.15, p.y);
+  if (part == 0) ao *= 0.82 + 0.18 * smoothstep(0.12, -0.25, p.y);
+  if (part == 2) ao *= 0.88 + 0.12 * n.y;
+  float rim = pow(1.0 - max(dot(n, v), 0.0), 2.4);
+  vec3 c = col * (0.22 + 0.28 * hemi + 0.72 * wrap) * ao + vec3(1.0, 0.93, 0.84) * rim * 0.3;
+  float spec = pow(max(dot(reflect(-L, n), v), 0.0), mix(20.0, 40.0, float(part >= 6))) * mix(0.11, 0.4, float(part >= 6));
+  if (vFace > 29.5) { c = mix(c, c * vec3(0.82, 0.95, 1.08), 0.28); spec += 0.08; }
   gl_FragColor = vec4(c + spec, 1.0);
   #include <colorspace_fragment>
 }`;

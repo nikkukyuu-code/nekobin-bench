@@ -2,7 +2,7 @@
 // 処理制限なし: ステップ回数・注ぐ数・ねこの数に上限はない。数ミリ秒ごとに一瞬だけ手を離すのは
 // 「バケツ位置などのメッセージを受け取るため」で、待ち時間は入れない（スロットルではない）。
 import RAPIER from './vendor/rapier.mjs';
-import { createSim, catKind, DT } from './physics-core.js?v=20261206184011';
+import { createSim, catKind, DT } from './physics-core.js?v=20261206190702';
 
 const RUN_MS = 60000, CHUNK_MS = 6, SNAP_MS = 16;
 let sim = null, mode = 'idle', initP = null; // idle | demo | run | settle
@@ -59,7 +59,7 @@ function snapshot(now, force) {
   const n = sim.count;
   if (!bufPose || bufPose.length < n * 7) { let c = 1024; while (c < n) c *= 2; bufPose = new Float32Array(c * 7); bufIds = new Uint32Array(c); }
   bufPose.set(sim.pose().subarray(0, n * 7)); bufIds.set(sim.ids().subarray(0, n));
-  const msg = { t: 'snap', n, pose: bufPose, ids: bufIds, poured, inside: sim.inside, steps: sim.steps, sps, mode, newKinds: newKinds.length ? newKinds : null };
+  const msg = { t: 'snap', n, pose: bufPose, ids: bufIds, poured, inside: sim.inside, steps: sim.steps, sps, mode, waterY: sim.waterY, swimN: sim.swimN, newKinds: newKinds.length ? newKinds : null };
   newKinds = [];
   postMessage(msg, [bufPose.buffer, bufIds.buffer]);
   bufPose = null; bufIds = null; haveBuf = false; lastSnap = now;
