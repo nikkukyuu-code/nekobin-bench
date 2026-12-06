@@ -9,7 +9,9 @@ const PROD_API = 'https://neko-bench-ranking.nikkukyuu.workers.dev';
 const TEST_API = 'https://neko-bench-ranking-test.nikkukyuu.workers.dev';
 export const RANK_API = (typeof location !== 'undefined' && /^(localhost|127\.0\.0\.1)$/.test(location.hostname)) ? TEST_API : PROD_API;
 
-const K_ID = 'nekobin-rank-id', K_SECRET = 'nekobin-rank-secret', K_NICK = 'nekobin-rank-nickname', K_PENDING = 'nekobin-rank-pending-v1';
+const K_ID = 'nekobin-rank-id', K_SECRET = 'nekobin-rank-secret', K_NICK = 'nekobin-rank-nickname', K_PENDING = 'nekobin-rank-pending-v2';
+// Official ranking reset: drop unsent pre-release scores so they are not retried onto the empty board.
+try { localStorage.removeItem('nekobin-rank-pending-v1'); localStorage.removeItem('nekobin-rank-pending-v1-bak'); } catch (_) {}
 export const DEFAULT_NICK = '名無し';
 export const DUP_MSG = '重複していますので数字を付加しました';
 export const FAIL_MSG = '登録に失敗しました。今は混み合っているのですみませんが、しばらくしてからランキングを押して登録し直してください。';

@@ -1,15 +1,15 @@
 // ねこ瓶ベンチ — 3D ねこ注ぎベンチマーク (three.js 描画 + 猫出しからの落下と水中の泳ぎを Web Worker で計算)
 import * as THREE from './vendor/three.module.min.js';
-import { catKind, catFace, catMotion, catPhase, catScale, OPEN_R, OPEN_Y, SKY_PAD, bucketYOf, worldDims, oceanSurface, SWIM_TYPES, swimTypeOf } from './physics-core.js?v=20261207033444';
-import { buildUnderwater, U as WU } from './underwater.js?v=20261207033444';
-import { createQuality, parseForcedTier, TIERS } from './quality.js?v=20261207033444';
-import { createPost } from './post.js?v=20261207033444';
-import { BUILD_TIME } from './version.js?v=20261207033444';
-import { kindInfo, makeFaceAtlas, makeCatGeometry, makeCatMaterial, FACES, MOTIONS, POSES, catPose } from './cats.js?v=20261207033444';
-import * as fx from './fx.js?v=20261207033444';
-import { detectDevice, isMobileLike } from './device.js?v=20261207033444';
-import * as rank from './rank.js?v=20261207033444';
-import { createPace, PACE_TARGET, PACE_FLOOR, rateMaxOf } from './pace.js?v=20261207033444';
+import { catKind, catFace, catMotion, catPhase, catScale, OPEN_R, OPEN_Y, SKY_PAD, bucketYOf, worldDims, oceanSurface, SWIM_TYPES, swimTypeOf } from './physics-core.js?v=20261207034106';
+import { buildUnderwater, U as WU } from './underwater.js?v=20261207034106';
+import { createQuality, parseForcedTier, TIERS } from './quality.js?v=20261207034106';
+import { createPost } from './post.js?v=20261207034106';
+import { BUILD_TIME } from './version.js?v=20261207034106';
+import { kindInfo, makeFaceAtlas, makeCatGeometry, makeCatMaterial, FACES, MOTIONS, POSES, catPose } from './cats.js?v=20261207034106';
+import * as fx from './fx.js?v=20261207034106';
+import { detectDevice, isMobileLike } from './device.js?v=20261207034106';
+import * as rank from './rank.js?v=20261207034106';
+import { createPace, PACE_TARGET, PACE_FLOOR, rateMaxOf } from './pace.js?v=20261207034106';
 
 const $ = (id) => document.getElementById(id);
 const RUN_SEC = 60;
@@ -29,7 +29,10 @@ const MILESTONES = [100, 500, 1000, 2000, 3000, 5000, 10000, 20000, 30000, 50000
 /* ---------- local save (new keys only, each with -bak) ---------- */
 function lsGet(k) { try { return localStorage.getItem(k) || localStorage.getItem(k + '-bak') || ''; } catch (_) { return ''; } }
 function lsSet(k, v) { try { localStorage.setItem(k, v); localStorage.setItem(k + '-bak', v); } catch (_) {} }
-const K_BEST = 'nekobin-best-v1', K_DEX = 'nekobin-dex-v1', K_SOUND = 'nekobin-sound', K_MODE = 'nekobin-mode';
+function lsDel(k) { try { localStorage.removeItem(k); localStorage.removeItem(k + '-bak'); } catch (_) {} }
+const K_BEST = 'nekobin-best-v2', K_DEX = 'nekobin-dex-v1', K_SOUND = 'nekobin-sound', K_MODE = 'nekobin-mode';
+// Official ranking reset: ignore and drop the pre-release local best (title / HUD / result).
+lsDel('nekobin-best-v1');
 let bests = (() => { try { return JSON.parse(lsGet(K_BEST) || '{}'); } catch (_) { return {}; } })();
 function setBest(mode, v) { if (v > (bests[mode] || 0)) { bests[mode] = v; lsSet(K_BEST, JSON.stringify(bests)); } }
 const dex = new Uint8Array(1000);
@@ -218,7 +221,7 @@ let fpsSamples = 0, fpsSum = 0, deviceName = '判定中…', lastTick = 0, newKi
 detectDevice().then((d) => { deviceName = d; $('device-name').textContent = d; });
 
 /* ---------- physics worker ---------- */
-const worker = new Worker(new URL('./physics-worker.js?v=20261207033444', import.meta.url), { type: 'module' });
+const worker = new Worker(new URL('./physics-worker.js?v=20261207034106', import.meta.url), { type: 'module' });
 let physReady = false, physVersion = '';
 function postW(m, tr) { worker.postMessage(m, tr || []); }
 worker.onerror = (e) => { console.error('physics worker error', e.message || e); };
