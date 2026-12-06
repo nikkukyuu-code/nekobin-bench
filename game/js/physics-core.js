@@ -105,7 +105,7 @@ export function createSim(opt) {
   const nx = Math.ceil((2 * hx + 4) / CS) + 1, ny = Math.ceil((yTop + 1) / CS) + 1, nz = Math.ceil((zHi - zLo) / CS) + 1;
   const ncell = nx * ny * nz;
   const cellStart = new Int32Array(ncell + 1), cellCnt = new Int32Array(ncell);
-  let cap = 1024, n = 0;
+  let cap = 8192, n = 0;
   let px, py, pz, yaw, pit, rol, spd, omg, wph, tmr, stv, bsp, dep, age, sed, fwx, fwz, typ, air, sch, order, cellOf, pose, id;
   const alloc = (c, old) => {
     const f = (a) => { const b = new Float32Array(c); if (a) b.set(a.subarray(0, n)); return b; };
@@ -125,7 +125,7 @@ export function createSim(opt) {
   let tCx = new Float32Array(schoolCap), tCy = new Float32Array(schoolCap), tCz = new Float32Array(schoolCap), tFx = new Float32Array(schoolCap), tFz = new Float32Array(schoolCap), tN = new Float32Array(schoolCap);
   const s = {
     nextId: 1, poured: 0, steps: 0, waterY: S, swimN: 0, splashes: [],
-    liveCap: 10000, recyc: 0,
+    liveCap: 1e9, recyc: 0,
     bucket: { x: 0, y: bucketYOf(H), rot: 0, vel: 0 },
     bounds: { xMax, zNear, zFar, yMin, yMax },
     get count() { return n; }, pose: () => pose, ids: () => id,
@@ -138,17 +138,15 @@ export function createSim(opt) {
     sCx = g(sCx); sCy = g(sCy); sCz = g(sCz); sFx = g(sFx); sFz = g(sFz); sN = g(sN); tCx = g(tCx); tCy = g(tCy); tCz = g(tCz); tFx = g(tFx); tFz = g(tFz); tN = g(tN); schoolCap = c;
   }
   s.clear = () => { n = 0; s.nextId = 1; s.poured = 0; s.steps = 0; s.recyc = 0; schoolN = 0; schoolSeq = 0; sN.fill(0); tN.fill(0); s.splashes.length = 0; };
-  s.setLiveCap = (c) => { const v = Math.max(1, c | 0); s.liveCap = v; if (n > v) n = v; };
+  s.setLiveCap = (_c) => { /* 計測中はねこを消さない（再利用もしない） */ };
 
   /** 猫出しの出口（空中）から一匹だけ出す。空中を速く落ち、水面に入ってから自分で泳ぎだす。 */
   s.pourOne = (rnd, onCat, late = 0) => {
-    if (n < s.liveCap && n >= cap) { cap *= 2; alloc(cap, true); }
+    if (n >= cap) { cap = Math.max(cap * 2, 8192); alloc(cap, true); }
     const b = s.bucket, sn = Math.sin(b.rot), cs = Math.cos(b.rot);
     const ly = OPEN_Y - r * 0.9;
     const lx = (rnd() - 0.5) * OPEN_R * 0.5;
-    let k;
-    if (n < s.liveCap) k = n++;
-    else { k = s.recyc % n; s.recyc = k + 1; } // 古いスロットを再利用（スコアは注いだ数のまま）
+    const k = n++;
     const nid = s.nextId++;
     const ty = swimTypeOf(nid), T = SWIM_TYPES[ty];
     id[k] = nid;
@@ -219,6 +217,19 @@ export function createSim(opt) {
           s.splashes.push(x, z);
         }
         px[k] = x; py[k] = y; pz[k] = z;
+        continue;
+      }
+      // 遠くのねこは数ステップに1回だけ本計算（向き変え・仲間よけ）。間のステップは今の速さで進めるだけ。消さない。
+      if (z < zNear - 14 && ((s.steps + k) % 3) !== 0) {
+        const cpt = Math.cos(pt);
+        x += Math.sin(yw) * cpt * sp * dt; y += Math.sin(pt) * sp * dt; z += Math.cos(yw) * cpt * sp * dt;
+        wph[k] = (wph[k] + TAU * (0.9 + 1.25 * (sp > 2.6 ? 2.6 : sp)) * T.freq * dt) % TAU;
+        const sl = 2.4;
+        if (x > xMax + sl) x = xMax + sl; else if (x < -xMax - sl) x = -xMax - sl;
+        if (y > yMax + sl) y = yMax + sl; else if (y < yMin - sl) y = yMin - sl;
+        if (z > zNear + sl) z = zNear + sl; else if (z < zFar - sl) z = zFar - sl;
+        px[k] = x; py[k] = y; pz[k] = z;
+        const o = k * 10; pose[o + 8] = Math.min(0.3, (0.06 + 0.075 * Math.min(sp, 2.6)) * T.amp);
         continue;
       }
       const a = (age[k] += dt);

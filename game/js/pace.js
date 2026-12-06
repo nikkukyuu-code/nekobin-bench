@@ -1,12 +1,13 @@
-// ねこ瓶ベンチ — 注ぐ速さのコントローラ。描画FPS（約0.5秒でならした値）で、出す速さ（匹/秒）と画面上のねこの上限を決める。
+// ねこ瓶ベンチ — 注ぐ速さのコントローラ。描画FPS（約0.5秒でならした値）で、出す速さ（匹/秒）だけを決める。
 // 最速は約75匹/秒（約13ミリ秒に1匹）。20fpsを切る直前（目安 24〜26fps）までは最速のまま。切らないよう先にゆるめる。
+// 一度出たねこは計測が終わるまで消さない（画面上の上限や再利用はしない）。
 // 描画ループ自体は制限しない。長いフレームは測らない。
 export const PACE_TARGET = 26, PACE_HEADROOM = 24, PACE_FLOOR = 20;
 export const RATE_MIN = 0.25, RATE_MAX = 75, RATE_START = RATE_MAX;
 export const INT_MIN = 1000 / RATE_MAX, INT_MAX = 1000 / RATE_MIN, INT_START = 1000 / RATE_START;
 export const GRACE_SEC = 0.25;
 export const FRAME_IGNORE = 0.2;
-export const LIVE_MIN = 210, LIVE_MAX = 660, LIVE_START = 540;
+export const LIVE_MIN = 1e9, LIVE_MAX = 1e9, LIVE_START = 1e9; // 使わない（ねこは消さない）
 
 export function createPace() {
   const c = {
@@ -44,12 +45,11 @@ export function createPace() {
       c.rate = RATE_MAX; c.interval = INT_START; c.protect = false;
       return c;
     }
-    let r = c.rate, cap = c.liveCap;
+    let r = c.rate;
     const fps = c.fpsSmooth, low = c.fpsLow;
     if (fps >= PACE_TARGET && low >= PACE_TARGET) {
       // 26fps以上: 最速を維持（または戻す）。描画を30〜45に落とすための調整はしない。
       if (r < RATE_MAX) r += dt * 10.0;
-      cap += dt * 90;
       c.protect = r < RATE_MAX * 0.95;
     } else if (fps >= PACE_HEADROOM) {
       // 24〜26: 20fpsを切る手前の予測。少しだけゆるめる
@@ -58,20 +58,17 @@ export function createPace() {
     } else if (fps >= PACE_FLOOR) {
       // 20〜24: さらにゆるめ、画面上の匹数も減らす
       r *= Math.exp(-dt * 2.8);
-      cap -= dt * 180;
       c.protect = true;
     } else if (fps >= 16) {
       r *= Math.exp(-dt * 3.6);
-      cap -= dt * 270;
       c.protect = true;
     } else {
       r *= Math.exp(-dt * 5.0);
-      cap -= dt * 390;
       c.protect = true;
     }
     c.rate = Math.min(RATE_MAX, Math.max(RATE_MIN, r));
     c.interval = 1000 / c.rate;
-    c.liveCap = Math.max(LIVE_MIN, Math.min(LIVE_MAX, cap));
+    c.liveCap = LIVE_START;
     return c;
   };
   return c;

@@ -1,9 +1,9 @@
 // ねこ瓶ベンチ — 景色（描画専用）。上は空と猫出し、その下に水面、さらに下は水中。水槽のガラスや枠は描かない。魚は出さない。
 // 画質ティア（低・中・高・最高）で、雲・波・光の筋・コースティクス・泡・プランクトン・海藻・影の量が変わる。
 import * as THREE from './vendor/three.module.min.js';
-import { FLOOR_Y, seabedDecor, seabedSize, oceanSurface } from './physics-core.js?v=20261207021233';
-import { buildReef } from './reef.js?v=20261207021233';
-import { WATER, NOISE_GLSL, SKY_GLSL, WATERFOG_GLSL, CAUSTIC_GLSL, tileNoise, fbmTile, heightToNormalRG } from './waterlib.js?v=20261207021233';
+import { FLOOR_Y, seabedDecor, seabedSize, oceanSurface } from './physics-core.js?v=20261207023422';
+import { buildReef } from './reef.js?v=20261207023422';
+import { WATER, NOISE_GLSL, SKY_GLSL, WATERFOG_GLSL, CAUSTIC_GLSL, tileNoise, fbmTile, heightToNormalRG } from './waterlib.js?v=20261207023422';
 
 const mulberry = (a) => () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -240,6 +240,7 @@ export function buildUnderwater(root, d, ctx = {}) {
   const rayMat = (seed) => new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
     uniforms: { uTime: U.uTime, uRays: U.uRays, uSeed: { value: seed }, uOcean: U.uOcean, uA: { value: 0.2 } },
+    toneMapped: true,
     vertexShader: 'varying vec2 vUv; varying vec3 vWP; void main(){ vUv = uv; vec4 w = modelMatrix * vec4(position, 1.0); vWP = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
     fragmentShader: `uniform float uTime, uSeed, uRays, uA; varying vec2 vUv; varying vec3 vWP;
       ${NOISE_GLSL}
@@ -249,7 +250,11 @@ export function buildUnderwater(root, d, ctx = {}) {
         float st = vnoise(vec2(vUv.x * 6.0 + uSeed * 3.0, uTime * 0.14 + uSeed)) * 0.6 + vnoise(vec2(vUv.x * 16.0 - uTime * 0.06, uSeed * 2.0 + vUv.y * 0.6)) * 0.4;
         float s = 0.70 + 0.30 * sin(uTime * 0.55 + uSeed + vUv.y * 3.0);
         float a = e * f * s * (0.30 + 1.1 * st * st) * uA * uRays;
-        gl_FragColor = vec4(vec3(0.80, 0.97, 1.0) * a, 1.0);
+        // 真横から見たときは消す。不透明扱いになったとき黒い棒に見えないよう、アルファ0は捨て、アルファは強度そのものにする。
+        vec3 N = normalize(cross(dFdx(vWP), dFdy(vWP)));
+        a *= smoothstep(0.035, 0.16, abs(dot(N, normalize(cameraPosition - vWP))));
+        if (a < 0.012) discard;
+        gl_FragColor = vec4(vec3(0.80, 0.97, 1.0) * a, a);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`,
