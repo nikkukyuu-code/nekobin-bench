@@ -1,15 +1,15 @@
 // ねこ瓶ベンチ — 3D ねこ注ぎベンチマーク (three.js 描画 + 猫出しからの落下と水中の泳ぎを Web Worker で計算)
 import * as THREE from './vendor/three.module.min.js';
-import { catKind, catFace, catMotion, catPhase, catScale, OPEN_R, OPEN_Y, SKY_PAD, bucketYOf, worldDims, oceanSurface, SWIM_TYPES, swimTypeOf } from './physics-core.js?v=20261207041608';
-import { buildUnderwater, U as WU } from './underwater.js?v=20261207041608';
-import { createQuality, parseForcedTier, TIERS } from './quality.js?v=20261207041608';
-import { createPost } from './post.js?v=20261207041608';
-import { BUILD_TIME } from './version.js?v=20261207041608';
-import { kindInfo, makeFaceAtlas, makeCatGeometry, makeCatMaterial, FACES, MOTIONS, POSES, catPose } from './cats.js?v=20261207041608';
-import * as fx from './fx.js?v=20261207041608';
-import { detectDevice, isMobileLike, deviceClass, canRankMode, RANK_LOCK_MSG } from './device.js?v=20261207041608';
-import * as rank from './rank.js?v=20261207041608';
-import { createPace, PACE_TARGET, PACE_FLOOR, rateMaxOf } from './pace.js?v=20261207041608';
+import { catKind, catFace, catMotion, catPhase, catScale, OPEN_R, OPEN_Y, SKY_PAD, bucketYOf, worldDims, oceanSurface, SWIM_TYPES, swimTypeOf } from './physics-core.js?v=20261207043552';
+import { buildUnderwater, U as WU } from './underwater.js?v=20261207043552';
+import { createQuality, parseForcedTier, TIERS } from './quality.js?v=20261207043552';
+import { createPost } from './post.js?v=20261207043552';
+import { BUILD_TIME } from './version.js?v=20261207043552';
+import { kindInfo, makeFaceAtlas, makeCatGeometry, makeCatMaterial, FACES, MOTIONS, POSES, catPose } from './cats.js?v=20261207043552';
+import * as fx from './fx.js?v=20261207043552';
+import { detectDevice, isMobileLike, deviceClass, canRankMode, RANK_LOCK_MSG } from './device.js?v=20261207043552';
+import * as rank from './rank.js?v=20261207043552';
+import { createPace, PACE_TARGET, PACE_FLOOR, rateMaxOf } from './pace.js?v=20261207043552';
 
 const $ = (id) => document.getElementById(id);
 const RUN_SEC = 60;
@@ -221,7 +221,7 @@ let fpsSamples = 0, fpsSum = 0, deviceName = '判定中…', lastTick = 0, newKi
 detectDevice().then((d) => { deviceName = d; $('device-name').textContent = d; });
 
 /* ---------- physics worker ---------- */
-const worker = new Worker(new URL('./physics-worker.js?v=20261207041608', import.meta.url), { type: 'module' });
+const worker = new Worker(new URL('./physics-worker.js?v=20261207043552', import.meta.url), { type: 'module' });
 let physReady = false, physVersion = '';
 function postW(m, tr) { worker.postMessage(m, tr || []); }
 worker.onerror = (e) => { console.error('physics worker error', e.message || e); };
@@ -577,7 +577,7 @@ async function finishRun() {
   if (!canRankMode(curMode)) return;
   if (!token) { $('r-rank').textContent = 'ランキングサーバーに接続できなかったため登録できませんでした'; return; }
   const r = await rank.submitRun({ token, score, kinds, fps: avgFps, device: deviceName });
-  if (r.ok) { $('r-rank').textContent = `ランキング登録完了！ ${M.label} 歴代 ${r.rank ? r.rank + '位' : '-'}（${r.total}人中）${r.best ? ' 🏅自己ベスト' : ''}`; }
+  if (r.ok) { $('r-rank').textContent = `ランキング登録完了！ ${M.label} 歴代 ${r.rank != null && r.rank > 0 ? r.rank + '位' : '-'}（${r.total ?? 0}人中）${r.best ? ' 🏅自己ベスト' : ''}`; }
   else $('r-rank').textContent = r.offline ? '通信できませんでした。次回ランキングを開いたときに再送します' : (r.message || rank.FAIL_MSG);
 }
 
