@@ -271,6 +271,7 @@ attribute vec3 aCol1; attribute vec3 aCol2; attribute vec3 aCol3;
 attribute vec4 aParams; // pattern, face, motion, accessory mask
 attribute vec4 aShape;  // ear, tail, width, phase
 attribute float aPose;  // 0..29 static cute pose (held while swimming or resting)
+attribute vec3 aWig;    // swim: tail-beat phase, amplitude, bend (turning)
 uniform float uTime; uniform float uAnimFrom;
 varying vec3 vN; varying vec3 vObj; varying vec3 vC1; varying vec3 vC2; varying vec3 vC3; varying vec2 vUv; varying float vPart; varying float vPat; varying float vFace; varying vec3 vView;
 mat2 rot(float a){ float c=cos(a), s=sin(a); return mat2(c,-s,s,c); }
@@ -406,6 +407,15 @@ void main(){
   float on = float(gl_InstanceID) >= uAnimFrom ? 1.0 : 0.0;
   if (on > 0.5) {
     int m = int(aParams.z + 0.5);
+    // fish-like swimming: the body undulates sideways from head to tail (synced to speed), and bends into turns.
+    {
+      float wt = smoothstep(0.7, -1.25, p.z);
+      float wave = sin(aWig.x - p.z * 2.3);
+      p.x += aWig.y * wave * (0.18 + 1.35 * wt * wt) + aWig.z * wt * wt * 1.2;
+      if (part > 2.5 && part < 3.5) p.x += aWig.y * 0.8 * sin(aWig.x - p.z * 2.3 - 0.9);
+    }
+    // swim motions that would spin or flip the body are ignored; limb / tail / face motions stay (the swim style comes from the sim)
+    if (m >= 30 && !(m == 30 || m == 33 || m == 34 || m == 36 || m == 37 || m == 38 || m == 43 || m == 44)) m = 100;
     float t = uTime + aShape.w * 6.2831;
     bool headish = (part > 0.5 && part < 2.5) || (part > 4.5 && part < 5.5) || part > 7.5;
     bool tail = part > 2.5 && part < 3.5, ears = part > 1.5 && part < 2.5, paws = part > 3.5 && part < 4.5;

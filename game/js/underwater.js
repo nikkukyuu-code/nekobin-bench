@@ -1,6 +1,6 @@
 // ねこ瓶ベンチ — 水中の景色（描画専用）。水槽のガラスや枠は描かない。画面全体が海の中。魚は出さない。
 import * as THREE from './vendor/three.module.min.js';
-import { FLOOR_Y, seabedDecor, seabedSize, oceanSurface } from './physics-core.js?v=20261206222953';
+import { FLOOR_Y, seabedDecor, seabedSize, oceanSurface } from './physics-core.js?v=20261206225529';
 
 const mulberry = (a) => () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
 
@@ -179,7 +179,43 @@ export function buildUnderwater(root, d) {
     ring.rotation.x = Math.PI / 2; ring.visible = false; ring.userData = { t: 0, life: 0 }; group.add(ring); splash.push(ring);
   }
 
+  // 水面（下から見上げたゆらぎ。ふちは四角く見えないよう広く取る）
+  const surfMat = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+    uniforms: { uTime: { value: 0 }, uScale: { value: new THREE.Vector2(sandW * 0.2, sandD * 0.2) } },
+    vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
+    fragmentShader: `uniform float uTime; uniform vec2 uScale; varying vec2 vUv; ${CAUSTIC_GLSL}
+      void main(){ float c = caustic(vUv * uScale, uTime * 0.3) * 0.7 + caustic(vUv * uScale * 1.6 + 0.4, uTime * 0.2) * 0.5;
+        float base = 0.16 + 0.05 * sin(vUv.x * 40.0 + uTime * 0.9) * sin(vUv.y * 24.0 + uTime * 0.7);
+        gl_FragColor = vec4(vec3(0.6, 0.92, 1.0) * (base + c * 0.5), 1.0); }`,
+  });
+  const surface = new THREE.Mesh(new THREE.PlaneGeometry(sandW * 3, sandD * 3), surfMat);
+  surface.rotation.x = Math.PI / 2; surface.position.y = oceanY; surface.renderOrder = 6; surface.frustumCulled = false; group.add(surface);
+
+  // 注ぎ口から出るときの小さな泡（出るたびに数粒）
+  const NPUFF = 48;
+  const puffMat = new THREE.MeshBasicMaterial({ color: 0xe8fbff, transparent: true, opacity: 0.55, depthWrite: false });
+  const puffs = new THREE.InstancedMesh(bubGeo, puffMat, NPUFF);
+  const pf = []; for (let i = 0; i < NPUFF; i++) pf.push({ x: 0, y: 0, z: 0, life: 0, sz: 0.05, vx: 0, vy: 0, wob: 0 });
+  puffs.frustumCulled = false; puffs.renderOrder = 7; group.add(puffs);
+  let pfNext = 0;
+  aq.puff = (x, y, z, k = 2) => {
+    for (let i = 0; i < k; i++) {
+      const q = pf[pfNext]; pfNext = (pfNext + 1) % NPUFF;
+      q.x = x + (Math.random() - 0.5) * 0.7; q.y = y + (Math.random() - 0.5) * 0.15; q.z = z + (Math.random() - 0.5) * 0.5;
+      q.life = 1; q.sz = 0.035 + Math.random() * 0.06; q.vx = (Math.random() - 0.5) * 0.25; q.vy = 0.5 + Math.random() * 0.7; q.wob = Math.random() * 6;
+    }
+  };
   aq.update = (now, dt) => {
+    surfMat.uniforms.uTime.value = now;
+    for (let i = 0; i < NPUFF; i++) {
+      const q = pf[i];
+      if (q.life > 0) { q.life -= dt * 0.55; q.y += q.vy * dt; q.x += (q.vx + Math.sin(now * 3 + q.wob) * 0.12) * dt; }
+      const sc = q.life > 0 ? q.sz * (0.5 + 0.5 * Math.min(1, q.life * 2.5)) : 0;
+      dummy.position.set(q.x, q.y, q.z); dummy.scale.setScalar(sc); dummy.rotation.set(0, 0, 0); dummy.updateMatrix();
+      puffs.setMatrixAt(i, dummy.matrix);
+    }
+    puffs.instanceMatrix.needsUpdate = true;
     if (backMat.uniforms.uTime) backMat.uniforms.uTime.value = now;
     causticMat.uniforms.uTime.value = now;
     shimMat.uniforms.uTime.value = now;
@@ -218,6 +254,6 @@ export function buildUnderwater(root, d) {
     const ring = splash.find((s) => !s.visible || s.userData.life <= 0); if (!ring) return;
     ring.visible = true; ring.position.set(x, oceanY * 0 + FLOOR_Y + (oceanY - FLOOR_Y) * 0.92, z); ring.scale.set(0.4, 0.4, 0.4); ring.material.opacity = 0.7; ring.userData.life = 1; ring.userData.t = 0;
   };
-  aq.hideWater = () => { shim.visible = false; bubbles.visible = false; motes.visible = false; for (const ray of rays) ray.visible = false; cFloor.visible = false; for (const rg of splash) rg.visible = false; };
+  aq.hideWater = () => { shim.visible = false; surface.visible = false; puffs.visible = false; bubbles.visible = false; motes.visible = false; for (const ray of rays) ray.visible = false; cFloor.visible = false; for (const rg of splash) rg.visible = false; };
   return aq;
 }

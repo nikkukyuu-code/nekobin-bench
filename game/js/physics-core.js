@@ -1,28 +1,27 @@
-// ねこ瓶ベンチ — 物理コア（Rapier WASM）。Web Worker から使う（Node のテストからも同じものを使う）。
-// ねこは注ぎ口から一匹ずつ出す。注ぐ間隔はメインスレッドの描画FPSコントローラが決める。
-// 物理ステップは固定 1/60 秒。スコア＝注いだ総数（上限なし）。
+// ねこ瓶ベンチ — 泳ぎのシミュレーション（Web Worker から使う。Node のテストからも同じものを使う）。
+// ねこは水の中の注ぎ口から一匹ずつ出て、最後まで魚のように泳ぎ続ける（積もらない・止まらない）。
+// 物理エンジンは使わず、魚の「泳ぎ方」（進行方向へ向く・なめらかに曲がる・壁や仲間をよける・群れる）を毎ステップ計算する。
+// 固定 1/60 秒ステップ。スコア＝注いだ総数（上限は注ぐ速さのコントローラが決める）。
 export const DT = 1 / 60;
-export const GRAVITY = -18;
 export const OPEN_R = 1.0;      // バケツ底の注ぎ口の半径（見た目のバケツと同じ）
 export const OPEN_Y = -0.8;     // 注ぎ口のローカル高さ
-export const SPAWN_V = 24;      // 注ぎ口から出るときの初速（バケツの下向き, m/s）
-export const KILL_Y = -3;      // 床より下に落ちたねこは数えたうえで物理から外す
-export const BUCKET_UP = 2.2;  // バケツの高さ（水底からの見通し用。カメラの上端）
-export const CAT_DENSITY = 1.4; // 水に対するねこの比重。水より重く、元気に泳いだあとゆっくり沈む
+export const BUCKET_UP = 2.2;   // バケツの高さ（水底の上の基準 H から）
+export const SURFACE_UP = 2.4;  // バケツの中心から水面までの高さ（注ぎ口がすっぽり水中に入る）
+export const SURF_PAD = 0.6;    // 画面の上端は水面よりこれだけ上まで映す
 export const FLOOR_Y = 0.3;     // 水底（砂の上面）の高さ
-/** 水面の高さ（画面の上のほう）。バケツのすぐ上。海の中なので水位は変わらない。 */
-export const oceanSurface = (H) => H + BUCKET_UP + 0.55;
-/** 画面に映る広さ（カメラ・バケツの移動範囲）。水槽の寸法ではない。 */
+/** 水面の高さ。バケツはその下の水中にある。 */
+export const oceanSurface = (H) => H + BUCKET_UP + SURFACE_UP;
+/** 画面に映る広さ（カメラ・バケツの移動範囲・ねこの泳ぐ範囲）。水槽の寸法ではない。 */
 export function worldDims(aspect, wide = false) {
   const a = Math.max(0.3, Math.min(2.6, aspect || 0.5));
-  const topPad = BUCKET_UP + 1.55, botPad = 1.0;
+  const topPad = BUCKET_UP + SURFACE_UP + SURF_PAD, botPad = 1.0;
   let hx, H;
-  if (a < 1) { hx = 3.1; H = Math.max(6.5, Math.min(16, (2 * hx + 0.5) / a - topPad - botPad)); }
-  else { H = wide ? 4.6 : 5.4; hx = Math.max(3.4, Math.min(11, ((H + topPad + botPad) * a - 0.5) / 2)); }
+  if (a < 1) { hx = 3.1; H = Math.max(6.0, Math.min(16, (2 * hx + 0.5) / a - topPad - botPad)); }
+  else { H = wide ? 4.4 : 5.2; hx = Math.max(3.4, Math.min(11, ((H + topPad + botPad) * a - 0.5) / 2)); }
   const hz = a < 1 ? 1.8 : 2.0;
   return { hx, hz, H, bx: Math.max(1.0, hx - 1.25) };
 }
-/** 水底の広さ。画面よりひとまわり広く、山が画面の中で自然に広がる。大きくはみ出したら落ちる。 */
+/** 水底の広さ（見た目の砂の下地）。 */
 export function seabedSize(hx, hz) {
   return { tw: 2 * hx + 4.0, td: 2 * hz + 3.0 };
 }
@@ -48,244 +47,267 @@ export const catMotion = (id, swim = false) => swim ? 30 + (h32(id * 5 + 17) % 1
 export const catPhase = (id) => (h32(id * 7 + 3) & 1023) / 1024;
 export const catScale = (id) => 0.98 + (h32(id + 99) % 1000) / 1000 * 0.08;
 
-/** 注ぎ口の円の中に、ねこ(半径 r)を六方最密で並べたローカル位置 [x,z,...] */
-export function spawnSpots(r) {
-  const out = [], s = 2.02 * r, lim = OPEN_R - r * 0.95;
-  for (let j = -20; j <= 20; j++) for (let i = -20; i <= 20; i++) {
-    const x = (i + (j & 1) * 0.5) * s, z = j * s * 0.8660254;
-    if (x * x + z * z <= lim * lim + 1e-9) out.push(x, z);
-  }
-  return out;
-}
 
-export function createSim(RAPIER, opt) {
+/** 泳ぎのタイプ（ねこごとにばらばらに割り当てる）。 */
+export const SWIM_TYPES = [
+  { name: 'ゆったり漂う', v: [0.30, 0.50], turn: 0.9, amp: 0.62, freq: 0.75, d: [0.15, 0.85], kd: 0.5 },
+  { name: 'すいすい巡航', v: [1.00, 1.40], turn: 1.6, amp: 1.0, freq: 1.0, d: [0.2, 0.8], kd: 0.7 },
+  { name: 'びゅんびゅん突進', v: [0.50, 0.70], turn: 3.6, amp: 1.25, freq: 1.35, d: [0.15, 0.85], kd: 0.7 },
+  { name: '群れで泳ぐ', v: [1.00, 1.30], turn: 2.0, amp: 1.0, freq: 1.0, d: [0.3, 0.75], kd: 0.6 },
+  { name: 'くるくる旋回', v: [0.90, 1.30], turn: 2.6, amp: 1.05, freq: 1.0, d: [0.2, 0.8], kd: 0.6 },
+  { name: 'ふわふわ上下', v: [0.45, 0.70], turn: 1.2, amp: 0.8, freq: 0.9, d: [0.3, 0.7], kd: 1.4 },
+  { name: '底をゆっくり', v: [0.35, 0.60], turn: 1.0, amp: 0.7, freq: 0.8, d: [0.03, 0.10], kd: 1.6 },
+  { name: '水面すいー', v: [1.20, 1.70], turn: 1.4, amp: 1.0, freq: 1.0, d: [0.90, 0.96], kd: 1.6 },
+  { name: 'きまぐれジグザグ', v: [1.00, 1.50], turn: 4.0, amp: 1.2, freq: 1.2, d: [0.2, 0.8], kd: 0.7 },
+  { name: 'ちょこちょこ小刻み', v: [1.40, 1.90], turn: 3.0, amp: 1.1, freq: 1.7, d: [0.2, 0.8], kd: 0.7 },
+  { name: 'のんびり大回り', v: [0.80, 1.10], turn: 1.0, amp: 0.85, freq: 0.9, d: [0.2, 0.8], kd: 0.6 },
+  { name: 'キック＆グライド', v: [1.80, 2.40], turn: 1.4, amp: 1.2, freq: 1.0, d: [0.2, 0.8], kd: 0.7 },
+  { name: 'ぼんやりホバリング', v: [0.08, 0.18], turn: 0.8, amp: 0.35, freq: 0.6, d: [0.2, 0.8], kd: 0.4 },
+  { name: 'らせん泳ぎ', v: [0.80, 1.10], turn: 2.0, amp: 0.95, freq: 1.0, d: [0.2, 0.8], kd: 0.5 },
+];
+export const SWIM_TYPE_N = SWIM_TYPES.length;
+export const swimTypeOf = (id) => h32(id * 13 + 7) % SWIM_TYPE_N;
+
+const TAU = Math.PI * 2;
+const wrapPI = (a) => { a %= TAU; if (a > Math.PI) a -= TAU; else if (a < -Math.PI) a += TAU; return a; };
+
+/**
+ * 泳ぎのシミュレーション本体。ねこは必ず泳ぎ続ける（浮力ゼロ・重力なし）。
+ * opt: { r, hx, hz, H }
+ * pose の並び（1匹10個）: x, y, z, qx, qy, qz, qw, 尾ふり位相, 尾ふり幅, 曲がりぐあい
+ */
+export function createSim(opt) {
   const { r, hx, hz, H } = opt;
-  const world = new RAPIER.World({ x: 0, y: GRAVITY, z: 0 });
-  world.timestep = DT;
-  const fixed = (desc) => world.createCollider(desc.setFriction(0.3).setRestitution(0.1));
-  const { tw, td } = seabedSize(hx, hz);
-  const hw = tw / 2, hd = td / 2;
-  // 広い水底だけ（壁も囲いもない）。砂の上面 = FLOOR_Y。端を大きくはみ出したら深いほうへ落ちる。
-  const floorHalf = 0.4;
-  fixed(RAPIER.ColliderDesc.cuboid(hw, floorHalf, hd).setTranslation(0, FLOOR_Y - floorHalf, 0));
-  // 岩・サンゴ（固定の球。見た目と同じ位置）
-  for (const d of seabedDecor(hx, hz)) fixed(RAPIER.ColliderDesc.ball(d.r * 0.92).setTranslation(d.x, d.y, d.z));
-  const probe = new RAPIER.Ball(r * 0.999);
-  const ID_ROT = { x: 0, y: 0, z: 0, w: 1 };
-  const spots = spawnSpots(r);
-  // 生存ねこ（スロット配列, swap-remove）
-  let cap = 4096, n = 0;
-  let bodiesA = new Array(cap), ids = new Uint32Array(cap), pose = new Float32Array(cap * 7), inFlag = new Uint8Array(cap), frz = new Uint8Array(cap), slowT = new Float32Array(cap), born = new Uint32Array(cap);
-  const slotOf = new Map(); // handle -> slot
-  const CAT_V = (4 / 3) * Math.PI * r ** 3;
-  const oceanY = oceanSurface(H);
+  const S = oceanSurface(H);
+  const xMax = hx * 0.97, zMax = hz * 0.6, yMin = FLOOR_Y + 0.42, yMax = S - 0.42;
+  const decor = seabedDecor(hx, hz);
+  const sepR = Math.max(0.8, r * 3.0), sepR2 = sepR * sepR;
+  const CS = sepR;
+  const nx = Math.ceil((2 * hx + 4) / CS) + 1, ny = Math.ceil((S + 1) / CS) + 1, nz = Math.ceil((2 * hz + 4) / CS) + 1;
+  const ncell = nx * ny * nz;
+  const cellStart = new Int32Array(ncell + 1), cellCnt = new Int32Array(ncell);
+  let cap = 1024, n = 0;
+  let px, py, pz, yaw, pit, rol, spd, omg, wph, tmr, stv, bsp, dep, age, sed, fwx, fwz, typ, sch, order, cellOf, pose;
+  const alloc = (c, old) => {
+    const f = (a) => { const b = new Float32Array(c); if (a) b.set(a.subarray(0, n)); return b; };
+    px = f(old && px); py = f(old && py); pz = f(old && pz); yaw = f(old && yaw); pit = f(old && pit); rol = f(old && rol);
+    spd = f(old && spd); omg = f(old && omg); wph = f(old && wph); tmr = f(old && tmr); stv = f(old && stv); bsp = f(old && bsp);
+    dep = f(old && dep); age = f(old && age); sed = f(old && sed);
+    const t2 = new Uint8Array(c); if (old) t2.set(typ.subarray(0, n)); typ = t2;
+    const s2 = new Int32Array(c); if (old) s2.set(sch.subarray(0, n)); sch = s2;
+    order = new Int32Array(c); cellOf = new Int32Array(c);
+    const p2 = new Float32Array(c * 10); if (old) p2.set(pose.subarray(0, n * 10)); pose = p2;
+  };
+  alloc(cap, false);
+  let schoolCap = 256, schoolN = 0, schoolSeq = 0;
+  let sCx = new Float32Array(schoolCap), sCy = new Float32Array(schoolCap), sCz = new Float32Array(schoolCap), sFx = new Float32Array(schoolCap), sFz = new Float32Array(schoolCap), sN = new Float32Array(schoolCap);
+  let tCx = new Float32Array(schoolCap), tCy = new Float32Array(schoolCap), tCz = new Float32Array(schoolCap), tFx = new Float32Array(schoolCap), tFz = new Float32Array(schoolCap), tN = new Float32Array(schoolCap);
   const s = {
-    world, spots, nextId: 1, poured: 0, inside: 0, steps: 0, waterY: oceanY, swimN: 0,
+    nextId: 1, poured: 0, steps: 0, waterY: S, swimN: 0,
     bucket: { x: 0, y: H + BUCKET_UP, rot: 0, vel: 0 },
-    get count() { return n; }, ids: () => ids, pose: () => pose,
+    bounds: { xMax, zMax, yMin, yMax },
+    get count() { return n; }, pose: () => pose,
   };
-  function grow() {
-    cap *= 2;
-    const b2 = new Array(cap); for (let i = 0; i < n; i++) b2[i] = bodiesA[i]; bodiesA = b2;
-    const i2 = new Uint32Array(cap); i2.set(ids.subarray(0, n)); ids = i2;
-    const p2 = new Float32Array(cap * 7); p2.set(pose.subarray(0, n * 7)); pose = p2;
-    const f2 = new Uint8Array(cap); f2.set(inFlag.subarray(0, n)); inFlag = f2;
-    const z2 = new Uint8Array(cap); z2.set(frz.subarray(0, n)); frz = z2;
-    const t2 = new Float32Array(cap); t2.set(slowT.subarray(0, n)); slowT = t2;
-    const n2 = new Uint32Array(cap); n2.set(born.subarray(0, n)); born = n2;
+  let rs = 12345;
+  const rr = () => { rs = (rs + 0x6d2b79f5) | 0; let t = Math.imul(rs ^ (rs >>> 15), 1 | rs); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  function growSchools() {
+    const c = schoolCap * 2;
+    const g = (a) => { const b = new Float32Array(c); b.set(a); return b; };
+    sCx = g(sCx); sCy = g(sCy); sCz = g(sCz); sFx = g(sFx); sFz = g(sFz); sN = g(sN); tCx = g(tCx); tCy = g(tCy); tCz = g(tCz); tFx = g(tFx); tFz = g(tFz); tN = g(tN); schoolCap = c;
   }
-  function addCat(x, y, z, vx, vy, vz, rnd) {
-    if (n >= cap) grow();
-    const id = s.nextId++;
-    const q = randQuat(rnd);
-    const body = world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(x, y, z).setRotation(q)
-      .setLinvel(vx, vy, vz).setAngvel({ x: (rnd() - 0.5) * 6, y: (rnd() - 0.5) * 6, z: (rnd() - 0.5) * 6 }).setAngularDamping(0.3).setLinearDamping(0.02).setCcdEnabled(true).setCanSleep(false));
-    world.createCollider(RAPIER.ColliderDesc.ball(r).setFriction(0.12).setRestitution(0.12), body);
-    const k = n++;
-    bodiesA[k] = body; ids[k] = id; slotOf.set(body.handle, k); inFlag[k] = 0; frz[k] = 0; slowT[k] = 0; born[k] = s.steps;
-    const o = k * 7; pose[o] = x; pose[o + 1] = y; pose[o + 2] = z; pose[o + 3] = q.x; pose[o + 4] = q.y; pose[o + 5] = q.z; pose[o + 6] = q.w;
-    return id;
-  }
-  function removeSlot(k) {
-    const body = bodiesA[k]; slotOf.delete(body.handle); world.removeRigidBody(body);
-    if (inFlag[k]) s.inside--;
-    const last = --n;
-    if (k !== last) {
-      const mv = bodiesA[last]; bodiesA[k] = mv; ids[k] = ids[last]; inFlag[k] = inFlag[last]; frz[k] = frz[last]; slowT[k] = slowT[last]; born[k] = born[last]; slotOf.set(mv.handle, k);
-      pose.copyWithin(k * 7, last * 7, last * 7 + 7);
-    }
-    bodiesA[last] = undefined;
-  }
-  /** 注ぎ口の空いている場所すべてに出す（テスト・互換用）。ゲーム中は pourOne を使う。 */
-  s.pour = (rnd, onCat) => {
-    const b = s.bucket, sn = Math.sin(b.rot), cs = Math.cos(b.rot), ly = OPEN_Y - r * 1.05;
-    let made = 0;
-    for (let i = 0; i < spots.length; i += 2) {
-      const lx = spots[i], lz = spots[i + 1];
-      const x = b.x + lx * cs - ly * sn, y = b.y + lx * sn + ly * cs, z = lz;
-      if (world.intersectionWithShape({ x, y, z }, ID_ROT, probe) !== null) continue;
-      const id = addCat(x, y, z, sn * SPAWN_V + b.vel * 0.5 + (rnd() - 0.5) * 0.4, -cs * SPAWN_V, (rnd() - 0.5) * 0.4, rnd);
-      made++; if (onCat) onCat(id);
-    }
-    return made;
-  };
-  /** 一匹だけ、注ぎ口の中央から出す。along は噴流に沿って口から下へずらす距離（同じステップで連続するとき重ならないように）。 */
-  s.pourOne = (rnd, onCat, along = 0) => {
+  s.clear = () => { n = 0; s.nextId = 1; s.poured = 0; s.steps = 0; schoolN = 0; schoolSeq = 0; sN.fill(0); tN.fill(0); };
+  /** 注ぎ口（水中）から一匹だけ出す。出たあとは自分で泳ぎだす。 */
+  s.pourOne = (rnd, onCat) => {
+    if (n >= cap) { cap *= 2; alloc(cap, true); }
     const b = s.bucket, sn = Math.sin(b.rot), cs = Math.cos(b.rot);
-    const ly0 = OPEN_Y - r * 1.05 - along;
-    const tries = 6;
-    for (let t = 0; t < tries; t++) {
-      const rad = t === 0 ? 0 : r * 0.35 * t;
-      const ang = t * 2.39996;
-      const lx = Math.cos(ang) * rad, lz = Math.sin(ang) * rad;
-      if (lx * lx + lz * lz > (OPEN_R - r * 0.95) * (OPEN_R - r * 0.95)) continue;
-      const x = b.x + lx * cs - ly0 * sn, y = b.y + lx * sn + ly0 * cs, z = lz;
-      if (world.intersectionWithShape({ x, y, z }, ID_ROT, probe) !== null) continue;
-      const id = addCat(x, y, z, sn * SPAWN_V + b.vel * 0.5 + (rnd() - 0.5) * 0.2, -cs * SPAWN_V, (rnd() - 0.5) * 0.2, rnd);
-      if (onCat) onCat(id);
-      return 1;
-    }
-    return 0;
+    const ly = OPEN_Y - r * 0.9;
+    const lx = (rnd() - 0.5) * OPEN_R * 0.5;
+    const k = n++;
+    const id = s.nextId++;
+    const ty = swimTypeOf(id), T = SWIM_TYPES[ty];
+    px[k] = b.x + lx * cs - ly * sn; py[k] = b.y + lx * sn + ly * cs; pz[k] = (rnd() - 0.5) * 0.5;
+    // 注ぎ口から出る向き: 下むき（バケツの傾きにそう）に、ランダムな横向きをまぜる
+    const dx0 = sn * 0.8 + (rnd() - 0.5) * 1.3, dy0 = -cs * 0.8, dz0 = (rnd() - 0.5) * 0.8;
+    const len = Math.hypot(dx0, dy0, dz0) || 1;
+    yaw[k] = Math.atan2(dx0, dz0); pit[k] = Math.asin(dy0 / len); rol[k] = 0;
+    spd[k] = 2.2; omg[k] = 0; wph[k] = rnd() * TAU; tmr[k] = 0; stv[k] = 0; age[k] = 0; sed[k] = rnd();
+    bsp[k] = T.v[0] + (T.v[1] - T.v[0]) * rnd();
+    dep[k] = T.d[0] + (T.d[1] - T.d[0]) * rnd();
+    typ[k] = ty;
+    if (ty === 3) sch[k] = schoolSeq++ >> 3; else sch[k] = -1;
+    if (sch[k] >= schoolN) { schoolN = sch[k] + 1; while (schoolN >= schoolCap) growSchools(); }
+    // タイプごとの初期状態
+    if (ty === 4 || ty === 13) stv[k] = (rnd() < 0.5 ? -1 : 1) * (1.3 + rnd() * 0.9);
+    if (ty === 2) tmr[k] = 0.8 + rnd() * 1.6;
+    if (ty === 8 || ty === 9 || ty === 11 || ty === 12) tmr[k] = 0.4 + rnd() * 0.8;
+    if (onCat) onCat(id);
+    return 1;
   };
-  s.isFrozen = (i) => !!frz[i];
-  const parkQueue = [];
-  s.takeParked = () => {
-    const pn = parkQueue.length;
-    if (!pn) return { n: 0, pose: null, ids: null };
-    const pp = new Float32Array(pn * 7), pi = new Uint32Array(pn);
-    for (let i = 0; i < pn; i++) { const k = parkQueue[i]; pp.set(pose.subarray(k * 7, k * 7 + 7), i * 7); pi[i] = ids[k]; }
-    parkQueue.length = 0;
-    return { n: pn, pose: pp, ids: pi };
-  };
-  s.dropOne = (rnd, onCat) => { // タイトル画面のデモ用に1匹だけ
-    const b = s.bucket, x = b.x + (rnd() - 0.5) * 0.6, y = b.y + OPEN_Y - r * 1.05, z = (rnd() - 0.5) * 0.6;
-    if (world.intersectionWithShape({ x, y, z }, ID_ROT, probe) !== null) return 0;
-    const id = addCat(x, y, z, b.vel * 0.3, -3, 0, rnd); if (onCat) onCat(id); return 1;
-  };
-  const subFrac = (cy, wy) => {
-    const d = wy - cy;
-    if (d <= -r) return 0;
-    if (d >= r) return 1;
-    const x = d / r;
-    return 0.5 + 0.75 * x - 0.25 * x * x * x;
-  };
-  /** 水中のねこに浮力・抵抗・元気な3Dの泳ぎ。比重 CAT_DENSITY のままで、しばらくたっぷり泳いでからゆっくり沈む。 */
-  s.applyWater = () => {
-    s.waterY = oceanY;
-    const wy = s.waterY, tt = s.steps * DT;
-    s.swimN = 0;
+  s.dropOne = s.pourOne;
+  const smooth01 = (x) => { x = x < 0 ? 0 : x > 1 ? 1 : x; return x * x * (3 - 2 * x); };
+  s.step = () => {
+    s.steps++;
+    const dt = DT, t = s.steps * DT;
+    const b = s.bucket;
+    // 空間ハッシュ（近くの仲間を数えるため）
+    cellCnt.fill(0);
+    const ox = hx + 2, oy = 0.5, oz = hz + 2, inv = 1 / CS;
     for (let k = 0; k < n; k++) {
-      if (frz[k]) continue;
-      const body = bodiesA[k], p = body.translation();
-      const frac = subFrac(p.y, wy);
-      body.resetForces(true); body.resetTorques(true);
-      if (frac <= 0.02) {
-        body.setLinearDamping(0.6); body.setAngularDamping(0.6);
-        if (p.y > wy - r) {
-          body.wakeUp();
-          const vel = body.linvel();
-          if (vel.y > 0) body.setLinvel({ x: vel.x * 0.85, y: Math.min(vel.y * 0.12, 0.2), z: vel.z * 0.85 }, true);
-          body.addForce({ x: 0, y: GRAVITY * Math.max(body.mass(), 1e-6) * 3, z: 0 }, true);
+      let cx = ((px[k] + ox) * inv) | 0, cy = ((py[k] + oy) * inv) | 0, cz = ((pz[k] + oz) * inv) | 0;
+      if (cx < 0) cx = 0; else if (cx >= nx) cx = nx - 1; if (cy < 0) cy = 0; else if (cy >= ny) cy = ny - 1; if (cz < 0) cz = 0; else if (cz >= nz) cz = nz - 1;
+      const c = (cz * ny + cy) * nx + cx; cellOf[k] = c; cellCnt[c]++;
+    }
+    let acc = 0;
+    for (let c = 0; c < ncell; c++) { cellStart[c] = acc; acc += cellCnt[c]; cellCnt[c] = 0; }
+    cellStart[ncell] = acc;
+    for (let k = 0; k < n; k++) { const c = cellOf[k]; order[cellStart[c] + cellCnt[c]++] = k; }
+    // 群れの重心（前のステップの値を使う）
+    let sw = sCx; sCx = tCx; tCx = sw; sw = sCy; sCy = tCy; tCy = sw; sw = sCz; sCz = tCz; tCz = sw; sw = sFx; sFx = tFx; tFx = sw; sw = sFz; sFz = tFz; tFz = sw; sw = sN; sN = tN; tN = sw;
+    for (let i = 0; i < schoolN; i++) { tCx[i] = 0; tCy[i] = 0; tCz[i] = 0; tFx[i] = 0; tFz[i] = 0; tN[i] = 0; }
+    const bxs = b.x, bys = b.y;
+    for (let k = 0; k < n; k++) {
+      const ty = typ[k], T = SWIM_TYPES[ty];
+      let x = px[k], y = py[k], z = pz[k], yw = yaw[k], pt = pit[k], sp = spd[k];
+      const a = (age[k] += dt);
+      const spawnW = smooth01(a / 1.3);
+      const cp = Math.cos(pt), fx = Math.sin(yw) * cp, fy = Math.sin(pt), fz = Math.cos(yw) * cp;
+      // --- タイプ別のねらい ---
+      let sDes = bsp[k], bias = 0, depthT = dep[k], pitchT = null, kAcc = 2.0, turnMax = T.turn;
+      const ph = sed[k] * TAU;
+      switch (ty) {
+        case 0: bias = Math.sin(t * 0.37 + ph) * 0.35; sDes *= 0.85 + 0.3 * Math.sin(t * 0.5 + ph); break;
+        case 1: bias = Math.sin(t * 0.21 + ph) * 0.12; break;
+        case 2: // 静かに待って、ぱっと突進
+          if ((tmr[k] -= dt) <= 0) { if (stv[k] <= 0) { stv[k] = 0.45 + rr() * 0.4; tmr[k] = stv[k]; yaw[k] = yw += (rr() - 0.5) * 2.4; spd[k] = sp = Math.max(sp, 2.6 + rr() * 1.2); } else { stv[k] = 0; tmr[k] = 1.2 + rr() * 2.0; } }
+          if (stv[k] > 0) { sDes = 3.2; kAcc = 5; } else { sDes = bsp[k] * 0.7; kAcc = 1.5; }
+          break;
+        case 3: break;
+        case 4: bias = stv[k]; if ((tmr[k] -= dt) <= 0) { stv[k] = -stv[k]; tmr[k] = 4 + rr() * 5; } pitchT = 0.25 * Math.sin(t * 0.9 + ph); break;
+        case 5: depthT = dep[k] + 0.2 * Math.sin(t * 0.95 + ph); break;
+        case 6: break;
+        case 7: break;
+        case 8: // 急に向きを変えてジグザグ
+          if ((tmr[k] -= dt) <= 0) { tmr[k] = 0.45 + rr() * 0.7; stv[k] = (stv[k] > 0 ? -1 : 1) * (1.2 + rr() * 1.6); }
+          bias = stv[k]; break;
+        case 9: // 動く・止まるを小刻みに
+          if ((tmr[k] -= dt) <= 0) { if (stv[k] > 0) { stv[k] = 0; tmr[k] = 0.2 + rr() * 0.35; } else { stv[k] = 1; tmr[k] = 0.3 + rr() * 0.45; yaw[k] = yw += (rr() - 0.5) * 1.6; } }
+          sDes = stv[k] > 0 ? bsp[k] : 0.06; kAcc = 6; break;
+        case 10: bias = Math.sin(t * 0.33 + ph) * 0.62; break;
+        case 11: // ひとかき → すいーっと滑る
+          if ((tmr[k] -= dt) <= 0) { tmr[k] = 1.5 + rr() * 1.2; spd[k] = sp = Math.max(sp, bsp[k]); }
+          sDes = 0.15; kAcc = 0.55; break;
+        case 12: // ほとんど動かず、ときどき場所を変える
+          if ((tmr[k] -= dt) <= 0) { if (stv[k] > 0) { stv[k] = 0; tmr[k] = 4 + rr() * 5; } else { stv[k] = 1; tmr[k] = 0.9 + rr() * 0.6; yaw[k] = yw += (rr() - 0.5) * 3; } }
+          sDes = stv[k] > 0 ? 0.75 : bsp[k]; kAcc = 1.2; break;
+        case 13: bias = stv[k] * 0.8; pitchT = 0.55 * Math.sin(t * 0.8 + ph); if ((tmr[k] -= dt) <= 0) { stv[k] = -stv[k]; tmr[k] = 5 + rr() * 5; } break;
+        default: break;
+      }
+      // --- 行きたい向き（壁・水面・水底・仲間・岩・バケツをよける） ---
+      let dx = fx, dy = fy * 0.7, dz = fz * 0.35;
+      const mx = 1.4, my = 0.9, mz = 0.6;
+      if (x > xMax - mx) dx -= (x - (xMax - mx)) / mx * 3.2; else if (x < -xMax + mx) dx += ((-xMax + mx) - x) / mx * 3.2;
+      if (y > yMax - my) dy -= (y - (yMax - my)) / my * 3.2; else if (y < yMin + my) dy += ((yMin + my) - y) / my * 3.2;
+      if (z > zMax - mz) dz -= (z - (zMax - mz)) / mz * 3.2; else if (z < -zMax + mz) dz += ((-zMax + mz) - z) / mz * 3.2;
+      dz -= z * 0.7;
+      const yT = yMin + depthT * (yMax - yMin);
+      let ddy = (yT - y) * T.kd; dy += ddy > 1.6 ? 1.6 : ddy < -1.6 ? -1.6 : ddy;
+      // 仲間とぶつからない（ゆるく広がる）
+      const cx = ((x + ox) * inv) | 0, cy = ((y + oy) * inv) | 0, cz = ((z + oz) * inv) | 0;
+      let seen = 0;
+      for (let gz = cz - 1; gz <= cz + 1 && seen < 40; gz++) {
+        if (gz < 0 || gz >= nz) continue;
+        for (let gy = cy - 1; gy <= cy + 1; gy++) {
+          if (gy < 0 || gy >= ny) continue;
+          const row = (gz * ny + gy) * nx;
+          for (let gx = cx - 1; gx <= cx + 1; gx++) {
+            if (gx < 0 || gx >= nx) continue;
+            const c = row + gx;
+            for (let q = cellStart[c], e = cellStart[c + 1]; q < e; q++) {
+              const j = order[q]; if (j === k) continue;
+              const ex = x - px[j], ey = y - py[j], ez = z - pz[j], d2 = ex * ex + ey * ey + ez * ez;
+              if (d2 >= sepR2 || d2 < 1e-8) continue;
+              const d = Math.sqrt(d2), w = (1 - d / sepR) * (1 - d / sepR) * 2.4 / d;
+              dx += ex * w; dy += ey * w * 0.8; dz += ez * w * 0.6; seen++;
+            }
+          }
         }
-        continue;
       }
-      body.wakeUp();
-      const age = (s.steps - born[k]) * DT;
-      const v = body.linvel();
-      const v2 = v.x * v.x + v.y * v.y + v.z * v.z;
-      const nearFloor = p.y < FLOOR_Y + r * 3.8 && Math.abs(p.x) < hw - r && Math.abs(p.z) < hd - r;
-      // 最初は全力で泳ぐ。水底に近づいたら・時間が経ったら泳ぎを弱めて山に降りる。注ぎの上限はない。
-      const swimK = age < 6.5 ? 1 : (nearFloor && age > 7.5 ? 0.05 : Math.max(0.16, 1.1 - (age - 6.5) * 0.13));
-      body.setLinearDamping(nearFloor && age > 7.5 ? 2.8 : 1.35);
-      body.setAngularDamping(nearFloor && age > 7.5 ? 2.0 : 0.95);
-      const mass = Math.max(body.mass(), 1e-6), dragK = 0.8 * frac * mass;
-      // 浮力は比重どおり。泳いでいるあいだだけ、沈む分を泳ぎの揚力で半分ほど打ち消し、長く泳がせる。
-      const lift = -GRAVITY * mass * (1 - 1 / CAT_DENSITY) * frac * (0.58 * swimK);
-      let fx = -v.x * dragK, fy = -GRAVITY * mass * (1 / CAT_DENSITY) * frac + lift - v.y * dragK, fz = -v.z * dragK;
-      const id = ids[k], h = h32(id), style = h % 10, ph = ((h & 1023) / 1024) * 6.2832;
-      const w1 = 1.4 + (h % 9) * 0.28, w2 = 2.0 + ((h >>> 4) % 11) * 0.22, amp = (22 + (h % 13) * 3) * swimK;
-      let sx = 0, sy = 0, sz = 0;
-      if (style === 0) { // びゅんびゅんダッシュ（3Dに飛び回る）
-        const pulse = Math.max(0, Math.sin(tt * w1 + ph)) ** 5; const surge = pulse * amp * 3.2;
-        sx = Math.sin(ph * 1.7 + tt * 0.3) * surge; sy = Math.cos(ph * 1.1) * surge * 0.9; sz = Math.cos(ph * 2.1) * surge;
-      } else if (style === 1) { // よこ回りループ
-        sx = Math.cos(tt * w1 + ph) * amp * 1.6; sz = Math.sin(tt * w1 + ph) * amp * 1.6; sy = Math.sin(tt * w2 + ph) * amp * 0.9;
-      } else if (style === 2) { // たてループ（でんぐり）
-        sx = Math.sin(tt * 0.7 + ph) * amp * 0.7; sy = Math.cos(tt * w1 + ph) * amp * 1.8; sz = Math.sin(tt * w2 + ph) * amp * 0.7;
-        body.addTorque({ x: Math.cos(tt * w1) * 8 * swimK, y: 0, z: Math.sin(tt * w1) * 8 * swimK }, true);
-      } else if (style === 3) { // 8の字
-        sx = Math.sin(tt * w1 + ph) * amp * 1.7; sz = Math.sin(tt * w1 * 2 + ph) * amp * 1.1; sy = Math.cos(tt * w2 + ph) * amp * 0.85;
-      } else if (style === 4) { // らせん
-        const ang = tt * w2 + ph; sx = Math.cos(ang) * amp * 1.4; sz = Math.sin(ang) * amp * 1.4; sy = Math.sin(tt * w1 * 0.5 + ph) * amp * 1.1;
-      } else if (style === 5) { // 追いかけ（くねくね3D）
-        sx = Math.sin(tt * w2 + ph) * amp * 1.5 + Math.sin(tt * w1 * 2.2 + ph) * amp * 0.6;
-        sy = Math.sin(tt * w1 + ph * 1.4) * amp * 1.2; sz = Math.cos(tt * w2 * 0.8 + ph) * amp * 1.5;
-      } else if (style === 6) { // ごろごろロール
-        sx = Math.sin(tt * 0.8 + ph) * amp * 0.9; sy = Math.cos(tt * 0.9 + ph) * amp * 0.8; sz = Math.cos(tt * 0.7 + ph) * amp * 0.9;
-        body.addTorque({ x: Math.sin(tt * w1) * 12 * swimK, y: 9 * swimK, z: Math.cos(tt * w2) * 10 * swimK }, true);
-      } else if (style === 7) { // ジグザグ
-        sx = Math.sign(Math.sin(tt * w2 + ph) || 0.01) * amp * 1.5; sz = Math.sign(Math.cos(tt * w1 + ph) || 0.01) * amp * 1.2;
-        sy = Math.sin(tt * w1 * 1.6 + ph) * amp * 1.1;
-      } else if (style === 8) { // コルクスクリュー
-        const ang = tt * w2 * 1.4 + ph; sx = Math.cos(ang) * amp * 1.3; sz = Math.sin(ang) * amp * 1.3; sy = Math.cos(tt * w1 + ph) * amp * 1.3;
-        body.addTorque({ x: 0, y: 14 * swimK, z: Math.sin(tt * w1) * 6 * swimK }, true);
-      } else { // 急加速→滑空
-        const pulse = Math.max(0, Math.sin(tt * w1 * 0.55 + ph)); const surge = pulse ** 4 * amp * 2.8;
-        sx = Math.sin(ph) * surge; sz = Math.cos(ph) * surge; sy = (pulse - 0.28) * amp * 1.4;
+      // 群れ
+      const sc = sch[k];
+      if (sc >= 0) {
+        tCx[sc] += x; tCy[sc] += y; tCz[sc] += z; tFx[sc] += fx; tFz[sc] += fz; tN[sc]++;
+        const m = sN[sc];
+        if (m > 1.5) {
+          const gx = sCx[sc] / m - x, gy = sCy[sc] / m - y, gz = sCz[sc] / m - z;
+          const gl = Math.hypot(gx, gy, gz);
+          if (gl > 0.9) { const wc = Math.min(1.2, (gl - 0.9) * 0.45) / gl; dx += gx * wc; dy += gy * wc; dz += gz * wc * 0.5; }
+          const al = Math.hypot(sFx[sc], sFz[sc]) || 1;
+          dx += sFx[sc] / al * 0.7; dz += sFz[sc] / al * 0.4;
+        }
       }
-      if (p.y < FLOOR_Y + r * 1.4) sy = Math.max(sy, amp * 0.4); // 床にめり込まない
-      if (p.y > wy - r * 2.2) sy = Math.min(sy, -Math.abs(amp) * 0.35); // 水面の下にとどめる
-      if (p.y > wy - r * 0.4) { // 飛び出したら上向き速度を落とす
-        if (v.y > 0) body.setLinvel({ x: v.x, y: v.y * 0.15, z: v.z }, true);
-        sy -= amp * 1.2;
+      // バケツ（注ぎ口から出たてのねこは通れる）
+      if (a > 1.0) {
+        const bx = x - bxs, by2 = y - bys;
+        if (Math.abs(bx) < 1.9 && by2 > -1.1 && by2 < 1.6 && Math.abs(z) < 1.7) {
+          const bl = Math.hypot(bx, by2 * 0.8, z * 0.8) || 0.1, w = 2.4 * (1 - Math.min(1, bl / 2.3));
+          dx += bx / bl * w; dy += by2 / bl * w * 0.8; dz += z / bl * w * 0.5;
+        }
       }
-      // 水底の端の近くは内側へ弱く戻す（落ちるのは自由だが、すぐ落ちすぎない）
-      const mx = hw - r * 1.2, mz = hd - r * 1.2;
-      if (Math.abs(p.x) > mx) sx -= Math.sign(p.x) * (Math.abs(p.x) - mx) * amp * 0.8;
-      if (Math.abs(p.z) > mz) sz -= Math.sign(p.z) * (Math.abs(p.z) - mz) * amp * 0.8;
-      body.addForce({ x: fx + sx * frac * mass, y: fy + sy * frac * mass, z: fz + sz * frac * mass }, true);
-      s.swimN++;
+      // 水底の岩・サンゴ
+      if (y < FLOOR_Y + 2.2) {
+        for (let i = 0; i < decor.length; i++) {
+          const D = decor[i], ex = x - D.x, ey = y - D.y, ez = z - D.z, rr2 = D.r + 0.55, d2 = ex * ex + ey * ey + ez * ez;
+          if (d2 < rr2 * rr2 && d2 > 1e-6) { const d = Math.sqrt(d2), w = 2.6 * (1 - d / rr2) / d; dx += ex * w; dy += ey * w; dz += ez * w * 0.6; }
+        }
+      }
+      // --- 向きをなめらかに変える ---
+      const lenH = Math.hypot(dx, dz);
+      const yawT = lenH > 1e-4 ? Math.atan2(dx, dz) : yw;
+      let tYaw = wrapPI(yawT - yw) * 3.2;
+      if (tYaw > turnMax) tYaw = turnMax; else if (tYaw < -turnMax) tYaw = -turnMax;
+      tYaw += bias * (0.5 + 0.5 * spawnW);
+      let om = omg[k] += (tYaw - omg[k]) * (1 - Math.exp(-dt * 7));
+      yw += om * dt; yaw[k] = wrapPI(yw);
+      let pT = Math.atan2(dy, lenH || 1e-3);
+      if (pitchT !== null) pT = pT * 0.5 + pitchT;
+      const pLim = a < 1.3 ? 1.35 : 0.55;
+      if (pT > pLim) pT = pLim; else if (pT < -pLim) pT = -pLim;
+      let dp = (pT - pt) * 2.6; if (dp > 1.6) dp = 1.6; else if (dp < -1.6) dp = -1.6;
+      pt += dp * dt; if (pt > pLim) pt = pLim; else if (pt < -pLim) pt = -pLim; pit[k] = pt;
+      // --- 速さ（出口では勢いよく、すぐにその子の泳ぎへ） ---
+      let target = sDes * (1 - 0.22 * Math.min(1, Math.abs(om) / (turnMax + 0.5)));
+      if (spawnW < 1) target = 2.2 + (target - 2.2) * spawnW;
+      sp += (target - sp) * (1 - Math.exp(-dt * kAcc)); spd[k] = sp;
+      const cpt = Math.cos(pt);
+      x += Math.sin(yaw[k]) * cpt * sp * dt; y += Math.sin(pt) * sp * dt; z += Math.cos(yaw[k]) * cpt * sp * dt;
+      if (a > 1.2) { if (x > xMax) x = xMax; else if (x < -xMax) x = -xMax; if (y > yMax) y = yMax; else if (y < yMin) y = yMin; if (z > zMax) z = zMax; else if (z < -zMax) z = -zMax; }
+      px[k] = x; py[k] = y; pz[k] = z;
+      // --- 尾ふり（速いほど速く・大きく） ---
+      const sp1 = sp > 2.6 ? 2.6 : sp;
+      let amp = (0.06 + 0.075 * sp1) * T.amp;
+      if (ty === 11) amp *= 0.35 + 0.65 * Math.min(1, Math.max(0, (sp - 0.4) / 1.4));
+      if (ty === 9 && stv[k] <= 0) amp *= 0.4;
+      wph[k] = (wph[k] + TAU * (0.9 + 1.25 * sp1) * T.freq * (0.9 + 0.2 * sed[k]) * dt) % TAU;
+      rol[k] = -om * 0.2 > 0.5 ? 0.5 : (-om * 0.2 < -0.5 ? -0.5 : -om * 0.2);
+      // 出力用に一時保存（amp, bend）
+      const o = k * 10; pose[o + 8] = amp > 0.3 ? 0.3 : amp; pose[o + 9] = om * 0.1 > 0.26 ? 0.26 : (om * 0.1 < -0.26 ? -0.26 : om * 0.1);
+    }
+    s.swimN = n;
+  };
+  /** 描画用に姿勢を詰める（1匹10個）。毎ステップではなく、送るときだけ呼ぶ。 */
+  s.sync = () => {
+    for (let k = 0; k < n; k++) {
+      const o = k * 10;
+      const yw = yaw[k] - 0.5 * Math.sin(yaw[k]); // 少しカメラ側を向いて、泳ぎながら顔が見えるように
+      const hy = yw * 0.5, hp = -pit[k] * 0.5, hr = rol[k] * 0.5;
+      const sy = Math.sin(hy), cy = Math.cos(hy), sx = Math.sin(hp), cx = Math.cos(hp), sz = Math.sin(hr), cz = Math.cos(hr);
+      // q = qy * qx * qz
+      const ax = cy * sx, ay = sy * cx, az = -sy * sx, aw = cy * cx;
+      pose[o] = px[k]; pose[o + 1] = py[k]; pose[o + 2] = pz[k];
+      pose[o + 3] = ax * cz + ay * sz; pose[o + 4] = ay * cz - ax * sz; pose[o + 5] = az * cz + aw * sz; pose[o + 6] = aw * cz - az * sz;
+      pose[o + 7] = wph[k];
     }
   };
-  s.step = () => { s.applyWater(); world.step(); s.steps++; };
-  /** 動いているねこだけ姿勢を読み直し、水底にいる数を更新し、深く沈んだねこを外す。 */
-  // 十分泳いだあと、水底の山で止まったねこだけ固定。泳いでいるねこは固定しない。止まったねこは描画側の静的メッシュへ渡す。
-  const FREEZE_V2 = 0.45, FREEZE_W2 = 4.0, FREEZE_T = 0.7, frozen = [];
-  let lastSyncStep = 0;
-  const dead = [];
-  s.frozen = 0;
-  s.sync = () => {
-    dead.length = 0; frozen.length = 0;
-    const dts = (s.steps - lastSyncStep) * DT; lastSyncStep = s.steps;
-    s.inside = 0;
-    world.forEachActiveRigidBody((body) => {
-      const k = slotOf.get(body.handle); if (k === undefined || frz[k]) return;
-      const t = body.translation(), q = body.rotation(), o = k * 7;
-      pose[o] = t.x; pose[o + 1] = t.y; pose[o + 2] = t.z; pose[o + 3] = q.x; pose[o + 4] = q.y; pose[o + 5] = q.z; pose[o + 6] = q.w;
-      const onBed = t.y > FLOOR_Y - 0.15 && Math.abs(t.x) < hw && Math.abs(t.z) < hd;
-      inFlag[k] = onBed ? 1 : 0;
-      if (t.y < KILL_Y) { dead.push(body.handle); return; }
-      const age = (s.steps - born[k]) * DT;
-      const v = body.linvel(), w = body.angvel();
-      const v2 = v.x * v.x + v.y * v.y + v.z * v.z, w2 = w.x * w.x + w.y * w.y + w.z * w.z;
-      // 山の上（または水底近く）で、しばらく泳いだあと止まったねこだけ固定。
-      if (onBed && age > 7.5 && t.y < FLOOR_Y + Math.max(2.8, r * 10) && v2 < FREEZE_V2 * (age > 12 ? 2.2 : 1) && w2 < FREEZE_W2 * (age > 12 ? 2 : 1)) {
-        if ((slowT[k] += dts) > FREEZE_T) { frz[k] = 1; frozen.push(body); parkQueue.push(k); }
-      } else slowT[k] = 0;
-    });
-    // 固定済みも含めて水底にいる数を数え直す
-    s.inside = 0;
-    for (let i = 0; i < n; i++) if (pose[i * 7 + 1] > FLOOR_Y - 0.15 && Math.abs(pose[i * 7]) < hw && Math.abs(pose[i * 7 + 2]) < hd) s.inside++;
-    for (const b of frozen) b.setBodyType(RAPIER.RigidBodyType.Fixed, false);
-    s.frozen += frozen.length;
-    for (const h of dead) { const k = slotOf.get(h); if (k !== undefined) removeSlot(k); }
-    return dead.length;
-  };
-  s.clear = () => { while (n) removeSlot(n - 1); s.inside = 0; s.waterY = oceanY; s.swimN = 0; s.frozen = 0; parkQueue.length = 0; };
-  s.free = () => { world.free(); };
+  s.free = () => {};
   return s;
-}
-function randQuat(rnd) {
-  const u1 = rnd(), u2 = rnd() * 6.2831853, u3 = rnd() * 6.2831853, a = Math.sqrt(1 - u1), b = Math.sqrt(u1);
-  return { x: a * Math.sin(u2), y: a * Math.cos(u2), z: b * Math.sin(u3), w: b * Math.cos(u3) };
 }
