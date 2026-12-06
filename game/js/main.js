@@ -1,20 +1,20 @@
 // ねこ瓶ベンチ — 3D ねこ注ぎベンチマーク (three.js 描画 + Rapier 物理を Web Worker で全力実行)
 import * as THREE from './vendor/three.module.min.js';
-import { catKind, catFace, catMotion, catPhase, catScale, BUCKET_UP, OPEN_R, OPEN_Y, worldDims, oceanSurface } from './physics-core.js?v=20261206213127';
-import { buildUnderwater } from './underwater.js?v=20261206213127';
-import { BUILD_TIME } from './version.js?v=20261206213127';
-import { kindInfo, makeFaceAtlas, makeCatGeometry, makeCatMaterial, FACES, MOTIONS, POSES, catPose } from './cats.js?v=20261206213127';
-import * as fx from './fx.js?v=20261206213127';
-import { detectDevice, isMobileLike } from './device.js?v=20261206213127';
-import * as rank from './rank.js?v=20261206213127';
+import { catKind, catFace, catMotion, catPhase, catScale, BUCKET_UP, OPEN_R, OPEN_Y, worldDims, oceanSurface } from './physics-core.js?v=20261206220029';
+import { buildUnderwater } from './underwater.js?v=20261206220029';
+import { BUILD_TIME } from './version.js?v=20261206220029';
+import { kindInfo, makeFaceAtlas, makeCatGeometry, makeCatMaterial, FACES, MOTIONS, POSES, catPose } from './cats.js?v=20261206220029';
+import * as fx from './fx.js?v=20261206220029';
+import { detectDevice, isMobileLike } from './device.js?v=20261206220029';
+import * as rank from './rank.js?v=20261206220029';
 
 const $ = (id) => document.getElementById(id);
 const RUN_SEC = 60;
-// 処理制限なし（上限・自動調整・品質ダウン・待ち時間は一切なし）。
-// ・物理（Rapier WASM）は描画とは別スレッドの Web Worker で、固定 1/60 秒のステップを端末が回せるだけ全力で回す。
-// ・毎ステップ、バケツ底の大きな注ぎ口の「空いている場所すべて」にねこを出す（物理的に入るだけ注ぐ）。
-//   → 速い端末ほどステップ数＝注ぐ数が上限なく増え、遅い端末は自然に少なくなる。タイマーは実時間60秒。
-// ・スコア＝60秒で注いだ総数（水底の山からころがり落ちて深く沈んだねこも全部カウント）。
+// ・ねこは注ぎ口から一匹ずつ、高速に連続して出す。注ぐ間隔は画面の描画FPS（約0.5秒で平滑）で調整する。
+// ・30fps を切らないように、余裕があれば速くし、近づいたらゆるめる。速い端末ほどたくさん注げる（固定の上限なし）。
+// ・物理（Rapier WASM）は別スレッドの Web Worker で、固定 1/60 秒ステップ。計算が実時間に遅れたら注ぎもゆるめる。
+// ・止まったねこは静的な低ポリメッシュに移して描画負荷を抑える（消さない）。
+// ・スコア＝60秒（実時間）で注いだ総数（水底の山からころがり落ちて深く沈んだねこも全部カウント）。
 // ・魚は出さない。水槽や充填％はない。ねこは元気に泳いでから水底に積もる。
 const MODES = {
   mobile: { key: 'mobile', label: 'モバイル版', sub: 'ミニねこ・スマホ最適化', r: 0.3, dpr: 2 },
@@ -69,6 +69,8 @@ const HI_MAX = 700; // 近い・少ないねこは高ポリ。多いときは遠
 let M = { ...MODES.mobile, ...worldDims(0.45) }, aq = null, sceneRoot, catsHi = null, catsLo = null, bucket, instCap = 0, slotId = new Uint32Array(0);
 let snapSwim = 0, waterY = 0, lastSplashId = 0;
 let attrHi = null, attrLo = null, lodD2 = new Float32Array(0), lodIx = new Uint32Array(0);
+let catsPark = null, attrPark = null, parkCap = 0, parkN = 0, parkDirty = false, parkMat = null;
+let catGeoPark = null;
 function buildWorld(mode, demo = false) {
   const asp = innerWidth / Math.max(1, innerHeight);
   M = { ...MODES[mode], ...worldDims(asp, mode === 'pc') };
@@ -84,7 +86,7 @@ function buildWorld(mode, demo = false) {
   // cat-ear bucket（ねこだけを注ぐ。底の注ぎ口・傾き・左右操作はそのまま）
   bucket = new THREE.Group();
   const bm = new THREE.MeshStandardMaterial({ color: 0xff9a3c, roughness: 0.42, metalness: 0.08, side: THREE.DoubleSide });
-  // 底が大きく開いたねこみみバケツ。注ぎ口（半径 OPEN_R）からねこがまとめて真下(バケツの下向き)に出る。
+  // 底が大きく開いたねこみみバケツ。注ぎ口（半径 OPEN_R）からねこが一匹ずつ真下(バケツの下向き)に出る。
   const prof = [[1.32, 0.5], [1.2, 0.1], [1.08, -0.42], [OPEN_R, OPEN_Y]].map(([x, y]) => new THREE.Vector2(x, y));
   const pail = new THREE.Mesh(new THREE.LatheGeometry(prof, 64), bm); pail.castShadow = true; bucket.add(pail);
   const innerWall = new THREE.Mesh(new THREE.LatheGeometry(prof.map((v) => new THREE.Vector2(v.x * 0.97, v.y)), 64), new THREE.MeshStandardMaterial({ color: 0x8a4a1c, roughness: 0.7, side: THREE.BackSide })); bucket.add(innerWall);
@@ -98,6 +100,7 @@ function buildWorld(mode, demo = false) {
   bucket.position.set(0, H + BUCKET_UP, 0); sceneRoot.add(bucket);
   // cats（インスタンス数は必要に応じて倍々で増やす。上限なし。近いねこは高ポリ）
   if (catsHi) { catsHi.dispose(); catsHi = null; } if (catsLo) { catsLo.dispose(); catsLo = null; }
+  if (catsPark) { catsPark.dispose(); catsPark = null; } attrPark = null; parkCap = 0; parkN = 0; parkDirty = true;
   instCap = 0; ensureCap(4096);
   // 物理（Worker）をこのモードで作り直す
   postW({ t: 'init', opt: { r: M.r, hx, hz, H }, demo });
@@ -151,12 +154,14 @@ addEventListener('resize', resize);
 /* ---------- state ---------- */
 let state = 'title', runStart = 0, lastT = 0, autoPour = true, bucketX = 0, bucketTarget = 0, keyDir = 0, bucketVel = 0, bucketRot = 0, stepsPerSec = 0, totalSteps = 0, snapN = 0, catsPerSec = 0, rateWinT = 0, rateWinP = 0, lastPlop = 0, plopP = 0, workerDone = false;
 let inside = 0, poured = 0, runKinds = new Set(), nextMilestone = 0, prevBest = 0, bestBroken = false, token = null, fpsEma = 60;
+let fpsSmooth = 60, fpsMinRun = 99, fpsInst = 60, physStepMs = 4, pourInterval = 10, pourProtect = false, lastPaceSent = 0, lastPaceLog = 0, paceLog = [];
+const PACE_TARGET = 33, PACE_FLOOR = 30, INT_MIN = 0.4, INT_MAX = 200, INT_START = 8;
 let lastSample = [];
 let fpsSamples = 0, fpsSum = 0, deviceName = '判定中…', lastTick = 0, newKindToast = 0;
 detectDevice().then((d) => { deviceName = d; $('device-name').textContent = d; });
 
 /* ---------- physics worker ---------- */
-const worker = new Worker(new URL('./physics-worker.js?v=20261206213127', import.meta.url), { type: 'module' });
+const worker = new Worker(new URL('./physics-worker.js?v=20261206220029', import.meta.url), { type: 'module' });
 let physReady = false, physVersion = '';
 function postW(m, tr) { worker.postMessage(m, tr || []); }
 worker.onerror = (e) => { console.error('physics worker error', e.message || e); };
@@ -221,6 +226,7 @@ function ensurePoseStudio() {
 function applyPosePreview() {
   if (posePreviewIdx < 0 || !catsHi || !attrHi) return;
   if (catsLo) { catsLo.count = 0; catsLo.visible = false; }
+  if (catsPark) catsPark.visible = false;
   const pi = posePreviewIdx, id = 3 + ((pi * 41) % 997);
   writeLook(attrHi, 0, id, false);
   attrHi.pose.setX(0, pi);
@@ -280,6 +286,8 @@ function applySnap(m) {
   if (m.mode === 'run' || state === 'run') { poured = m.poured; }
   inside = m.inside; totalSteps = m.steps; stepsPerSec = m.sps;
   if (m.waterY != null) waterY = m.waterY; if (m.swimN != null) snapSwim = m.swimN;
+  if (m.stepMs != null) physStepMs = m.stepMs;
+  if (m.parkN && m.parkPose && m.parkIds) appendPark(m.parkPose, m.parkIds, m.parkN);
   ensureCap(n);
   const draw = Math.min(n, instCap), r = M.r * 1.08;
   if (!catsHi) { postW({ t: 'buf', pose, ids }, [pose.buffer, ids.buffer]); return; }
@@ -305,7 +313,7 @@ function applySnap(m) {
       const i = lodIx[s], id = ids[i]; writeLook(attrLo, nL, id, isSwimming(pose[i * 7], pose[i * 7 + 1], pose[i * 7 + 2])); writeMatrix(arrL, nL, pose, i * 7, r * catScale(id)); nL++; if (pose[i * 7 + 1] < waterY && pose[i * 7 + 1] > waterY - 0.55 && id > lastSplashId) { lastSplashId = id; spawnSplash(pose[i * 7], pose[i * 7 + 2]); }
     }
   }
-  catsHi.count = nH; catsLo.count = nL; snapN = n; snapDirty = true;
+  catsHi.count = nH; catsLo.count = nL; snapN = (m.live != null ? m.live : n + parkN); snapDirty = true;
   if (m.newKinds && state === 'run') {
     for (const kid of m.newKinds) { runKinds.add(kid); if (!dex[kid]) { dex[kid] = 1; dexCount++; dexDirty = true; const now = performance.now(); if (now - newKindToast > 700) { newKindToast = now; toastKind(kindInfo(kid)); } } }
   }
@@ -320,11 +328,49 @@ function flushOne(mesh, attrs, count) {
 }
 /** 描画直前に1回だけ GPU へ送る（1フレームに複数の姿勢が届いても取りこぼさない） */
 function flushInstances() {
-  if (!snapDirty || !catsHi) return; snapDirty = false;
-  flushOne(catsHi, attrHi, catsHi.count);
-  flushOne(catsLo, attrLo, catsLo ? catsLo.count : 0);
+  if (snapDirty && catsHi) {
+    snapDirty = false;
+    flushOne(catsHi, attrHi, catsHi.count);
+    flushOne(catsLo, attrLo, catsLo ? catsLo.count : 0);
+  }
+  if (parkDirty && catsPark) {
+    parkDirty = false;
+    flushOne(catsPark, attrPark, parkN);
+  }
 }
-function clearCats() { if (catsHi) catsHi.count = 0; if (catsLo) catsLo.count = 0; if (slotId.length) slotId.fill(SLOT_EMPTY); snapN = 0; }
+function ensurePark(n) {
+  if (n <= parkCap && catsPark) return true;
+  let c = Math.max(2048, parkCap); while (c < n) c *= 2;
+  try {
+    if (!catGeoPark) catGeoPark = catGeoLo.clone();
+    if (!parkMat) { parkMat = catMat.clone(); parkMat.uniforms.uAnimFrom.value = 1e6; }
+    const attrs = makeAttrs(c);
+    const mesh = new THREE.InstancedMesh(catGeoPark, parkMat, c);
+    mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); mesh.count = 0; mesh.frustumCulled = false; mesh.castShadow = false;
+    catGeoPark.setAttribute('aCol1', attrs.col1); catGeoPark.setAttribute('aCol2', attrs.col2); catGeoPark.setAttribute('aCol3', attrs.col3);
+    catGeoPark.setAttribute('aParams', attrs.params); catGeoPark.setAttribute('aShape', attrs.shape); catGeoPark.setAttribute('aPose', attrs.pose);
+    if (catsPark && parkN) {
+      mesh.instanceMatrix.array.set(catsPark.instanceMatrix.array.subarray(0, parkN * 16));
+      for (const k of ['col1', 'col2', 'col3', 'params', 'shape', 'pose']) attrs[k].array.set(attrPark[k].array.subarray(0, parkN * attrPark[k].itemSize));
+    }
+    if (catsPark) { if (sceneRoot) sceneRoot.remove(catsPark); catsPark.dispose(); }
+    catsPark = mesh; attrPark = attrs; parkCap = c; parkDirty = true;
+    if (sceneRoot) sceneRoot.add(catsPark);
+    return true;
+  } catch (e) { console.warn('park buffer grow failed', e); return false; }
+}
+function appendPark(pose, ids, n) {
+  if (!n) return;
+  if (!ensurePark(parkN + n)) return;
+  const r = M.r * 1.08, arr = catsPark.instanceMatrix.array;
+  for (let i = 0; i < n; i++) {
+    const id = ids[i], slot = parkN + i;
+    writeLook(attrPark, slot, id, false);
+    writeMatrix(arr, slot, pose, i * 7, r * catScale(id));
+  }
+  parkN += n; catsPark.count = parkN; parkDirty = true;
+}
+function clearCats() { if (catsHi) catsHi.count = 0; if (catsLo) catsLo.count = 0; if (catsPark) catsPark.count = 0; parkN = 0; parkDirty = true; if (slotId.length) slotId.fill(SLOT_EMPTY); snapN = 0; }
 
 /* ---------- input: move the bucket ---------- */
 const ray = new THREE.Raycaster(), plane = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0), hit = new THREE.Vector3(), ndc = new THREE.Vector2();
@@ -380,15 +426,25 @@ function startCountdown() {
   $('mode-badge').textContent = M.label;
   inside = 0; poured = 0; runKinds = new Set(); nextMilestone = 0; bestBroken = false; prevBest = bests[curMode] || 0; token = null;
   workerDone = false; plopP = 0; catsPerSec = 0; stepsPerSec = 0; totalSteps = 0; bucketX = bucketTarget = 0; bucketVel = 0; bucketRot = 0; fpsSum = 0; fpsSamples = 0;
+  fpsSmooth = 60; fpsMinRun = 99; fpsInst = 60; pourInterval = INT_START; pourProtect = false; lastPaceSent = 0; lastPaceLog = 0; paceLog = []; parkN = 0; if (catsPark) catsPark.count = 0; parkDirty = true; physStepMs = 4;
   if (!autoPour) toggleAuto();
   updateHud(RUN_SEC);
   rank.startRun(curMode).then((r) => { if (r && r.ok) token = r.token; else token = null; });
   const cd = $('countdown'); cd.classList.add('show');
+  cd.innerHTML = '<div class="cd-wrap"><span class="cd-num">3</span><span class="cd-hint">30fpsを守って、一匹ずつ高速に注ぐよ</span></div>';
   const seq = ['3', '2', '1', 'START!'];
   seq.forEach((s, i) => setTimeout(() => {
     if (state !== 'count') return;
-    cd.innerHTML = `<span class="cd-num ${i === 3 ? 'go' : ''}">${s}</span>`; fx.beep(i === 3 ? 0 : 1);
-    if (i === 3) { fx.confetti(60, innerWidth / 2, innerHeight * 0.4); setTimeout(() => cd.classList.remove('show'), 600); state = 'run'; runStart = performance.now(); rateWinT = runStart; rateWinP = 0; postW({ t: 'start', auto: autoPour }); fx.meow(); }
+    const num = cd.querySelector('.cd-num');
+    if (num) {
+      num.className = 'cd-num' + (i === 3 ? ' go' : '');
+      num.textContent = s;
+      num.style.animation = 'none';
+      void num.offsetWidth;
+      num.style.animation = '';
+    }
+    fx.beep(i === 3 ? 0 : 1);
+    if (i === 3) { fx.confetti(60, innerWidth / 2, innerHeight * 0.4); setTimeout(() => cd.classList.remove('show'), 600); state = 'run'; runStart = performance.now(); rateWinT = runStart; rateWinP = 0; postW({ t: 'start', auto: autoPour, interval: pourInterval }); fx.meow(); }
   }, i * 850));
 }
 
@@ -398,19 +454,35 @@ function updateHud(left) {
   $('hud-kinds').textContent = `${dexCount}/1000種`; $('hud-run-kinds').textContent = `今回 ${runKinds.size}種`;
   $('hud-time').textContent = left.toFixed(1); $('hud-time').classList.toggle('hurry', left <= 10);
   $('hud-best').textContent = Math.max(prevBest, bestBroken ? poured : 0) + '匹';
-  $('hud-fps').textContent = Math.round(fpsEma) + ' FPS';
-  $('hud-rate').textContent = Math.round(catsPerSec) + '匹/秒・' + Math.round(stepsPerSec) + ' step/秒';
+  const fpsShow = Math.round(state === 'run' ? fpsSmooth : fpsEma);
+  $('hud-fps').textContent = fpsShow + ' FPS';
+  const box = $('hud-fpsbox');
+  if (box) {
+    box.classList.toggle('ok', fpsShow >= PACE_TARGET && !pourProtect);
+    box.classList.toggle('warn', (fpsShow < PACE_TARGET && fpsShow >= PACE_FLOOR) || pourProtect);
+    box.classList.toggle('low', fpsShow < PACE_FLOOR);
+  }
+  const fill = $('hud-fps-fill');
+  if (fill) fill.style.width = Math.max(2, Math.min(100, fpsShow / 60 * 100)) + '%';
+  const hint = $('hud-fps-hint');
+  if (hint) hint.textContent = pourProtect || fpsShow < PACE_TARGET ? '30fpsを守って調整中' : '30fpsキープ';
+  $('hud-rate').textContent = Math.round(catsPerSec) + '匹/秒';
+  if ($('hud-sps')) $('hud-sps').textContent = Math.round(stepsPerSec) + ' step/秒';
 }
 
 async function finishRun() {
   state = 'result';
-  const score = poured, kinds = runKinds.size, avgFps = fpsSamples ? Math.round(fpsSum / fpsSamples) : 0;
+  const elapsed = Math.max(0.001, (performance.now() - runStart) / 1000);
+  const score = poured, kinds = runKinds.size, avgFps = fpsSamples ? Math.round(fpsSamples / elapsed) : 0;
+  const minFps = fpsMinRun < 99 ? Math.round(fpsMinRun) : avgFps;
   saveDex();
   const isNew = score > prevBest;
   setBest(curMode, score);
   fx.whistle(); popBanner('しゅうりょう！', 'end', 1400);
   $('r-score').textContent = score; if ($('r-live')) $('r-live').textContent = snapN + '匹';
   $('r-kinds').textContent = `${kinds}種（図鑑 ${dexCount}/1000）`; $('r-fps').textContent = avgFps + ' FPS'; $('r-device').textContent = deviceName;
+  if ($('r-fps-min')) $('r-fps-min').textContent = minFps + ' FPS';
+  if ($('r-fps-note')) $('r-fps-note').textContent = '画面が30fpsを切らない範囲で、一匹ずつ注いだ数です';
   $('r-mode').textContent = M.label; $('r-best').textContent = Math.max(score, prevBest) + '匹';
   $('r-new').classList.toggle('show', isNew && score > 0);
   $('r-rank').textContent = 'ランキングに登録中…';
@@ -424,11 +496,35 @@ async function finishRun() {
   else $('r-rank').textContent = r.offline ? '通信できませんでした。次回ランキングを開いたときに再送します' : (r.message || rank.FAIL_MSG);
 }
 
-/* ---------- main loop (描画とUIだけ。物理は Worker が別スレッドで全力で回している) ---------- */
+/* ---------- main loop (描画とUIだけ。物理は Worker が別スレッドで実時間ペースで回している) ---------- */
+function updatePourPace(now, dt, rawDt) {
+  const measDt = (rawDt > 0 ? rawDt : dt);
+  fpsInst = measDt > 0 ? 1 / measDt : fpsInst;
+  const a = 1 - Math.exp(-Math.max(dt, 1e-3) / 0.5);
+  fpsSmooth += (fpsInst - fpsSmooth) * a;
+  fpsEma += (fpsInst - fpsEma) * 0.05;
+  if (state !== 'run') return;
+  if (now - runStart > 500) fpsMinRun = Math.min(fpsMinRun, fpsInst, fpsSmooth);
+  const behind = stepsPerSec > 1 && stepsPerSec < 54;
+  const heavyStep = physStepMs > 16.5;
+  let next = pourInterval;
+  if (fpsSmooth < 27 || (behind && stepsPerSec < 45) || physStepMs > 22) { next *= 1.4; pourProtect = true; }
+  else if (fpsSmooth < PACE_FLOOR || behind || heavyStep) { next *= 1.18; pourProtect = true; }
+  else if (fpsSmooth < PACE_TARGET) { next *= 1.05; pourProtect = true; }
+  else if (fpsSmooth >= 40 && !behind && !heavyStep) { next *= 0.84; pourProtect = false; }
+  else if (fpsSmooth >= PACE_TARGET && !behind) { next *= 0.93; pourProtect = false; }
+  pourInterval = Math.min(INT_MAX, Math.max(INT_MIN, next));
+  if (now - lastPaceSent > 80) { lastPaceSent = now; postW({ t: 'pace', interval: pourInterval }); }
+  if (now - lastPaceLog >= 500) {
+    lastPaceLog = now;
+    paceLog.push({ t: Math.round((now - runStart) / 100) / 10, fps: Math.round(fpsSmooth * 10) / 10, fpsInst: Math.round(fpsInst * 10) / 10, interval: Math.round(pourInterval * 100) / 100, rate: Math.round(catsPerSec * 10) / 10, sps: Math.round(stepsPerSec * 10) / 10, live: snapN, poured, park: parkN, protect: pourProtect });
+  }
+}
 function loop(now) {
   requestAnimationFrame(loop);
-  const dtMs = lastT ? Math.min(250, now - lastT) : 16.7; lastT = now; const dt = dtMs / 1000;
-  if (dt > 0) fpsEma += (1 / dt - fpsEma) * 0.05;
+  const rawDtMs = lastT ? now - lastT : 16.7; lastT = now;
+  const dt = Math.min(250, rawDtMs) / 1000;
+  updatePourPace(now, dt, rawDtMs / 1000);
   // bucket: x follows input; tilt ∝ x (左=反時計回り / 右=時計回り), plus a little lean while moving
   keyDir = (keys.has('arrowright') || keys.has('d') ? 1 : 0) - (keys.has('arrowleft') || keys.has('a') ? 1 : 0);
   if (keyDir) bucketTarget = THREE.MathUtils.clamp(bucketTarget + keyDir * Math.max(6, M.bx * 2.4) * dt, -M.bx, M.bx);
@@ -510,4 +606,4 @@ rank.fetchMe().then((r) => { if (r && r.bests) { for (const m in r.bests) setBes
 /* ---------- boot: title shows a slow demo pour ---------- */
 buildWorld(curMode, true); refreshTitle(); show('screen-title');
 requestAnimationFrame(loop);
-window.__nb = { get state() { return state; }, get inside() { return inside; }, get poured() { return poured; }, get cats() { return snapN; }, get hi() { return catsHi ? catsHi.count : 0; }, get lo() { return catsLo ? catsLo.count : 0; }, get rate() { return catsPerSec; }, get sps() { return stepsPerSec; }, get ticks() { return totalSteps; }, get phys() { return physVersion; }, get waterY() { return waterY; }, get swim() { return snapSwim; }, perf, get bucketRot() { return bucketRot; }, get device() { return deviceName; }, get token() { return token; }, kindInfo , get camera() { return camera; }, get sample() { return lastSample; }, hideWater() { if (aq) aq.hideWater(); }, get dims() { return { hx: M.hx, hz: M.hz, H: M.H, bx: M.bx }; }, poseOf: catPose, poses: POSES, posePreview };
+window.__nb = { get state() { return state; }, get inside() { return inside; }, get poured() { return poured; }, get cats() { return snapN; }, get hi() { return catsHi ? catsHi.count : 0; }, get lo() { return catsLo ? catsLo.count : 0; }, get park() { return parkN; }, get rate() { return catsPerSec; }, get sps() { return stepsPerSec; }, get ticks() { return totalSteps; }, get phys() { return physVersion; }, get waterY() { return waterY; }, get swim() { return snapSwim; }, perf, get bucketRot() { return bucketRot; }, get device() { return deviceName; }, get token() { return token; }, kindInfo , get camera() { return camera; }, get sample() { return lastSample; }, hideWater() { if (aq) aq.hideWater(); }, get dims() { return { hx: M.hx, hz: M.hz, H: M.H, bx: M.bx }; }, poseOf: catPose, poses: POSES, posePreview, get fps() { return fpsSmooth; }, get fpsMin() { return fpsMinRun; }, get interval() { return pourInterval; }, get protecting() { return pourProtect; }, get paceLog() { return paceLog; } };

@@ -1,5 +1,6 @@
 // ねこ瓶ベンチ — 物理コア（Rapier WASM）。Web Worker から使う（Node のテストからも同じものを使う）。
-// 処理制限なし: ステップ数・注ぐ数・ねこの数に上限は一切ない。ステップは固定 1/60 秒で、端末が回せるだけ全力で回す。
+// ねこは注ぎ口から一匹ずつ出す。注ぐ間隔はメインスレッドの描画FPSコントローラが決める。
+// 物理ステップは固定 1/60 秒。スコア＝注いだ総数（上限なし）。
 export const DT = 1 / 60;
 export const GRAVITY = -18;
 export const OPEN_R = 1.0;      // バケツ底の注ぎ口の半径（見た目のバケツと同じ）
@@ -115,7 +116,7 @@ export function createSim(RAPIER, opt) {
     }
     bodiesA[last] = undefined;
   }
-  /** 注ぎ口の空いている場所すべてにねこを出す（空いていなければ出さない＝物理的に入るだけ）。出した数を返す。 */
+  /** 注ぎ口の空いている場所すべてに出す（テスト・互換用）。ゲーム中は pourOne を使う。 */
   s.pour = (rnd, onCat) => {
     const b = s.bucket, sn = Math.sin(b.rot), cs = Math.cos(b.rot), ly = OPEN_Y - r * 1.05;
     let made = 0;
@@ -127,6 +128,34 @@ export function createSim(RAPIER, opt) {
       made++; if (onCat) onCat(id);
     }
     return made;
+  };
+  /** 一匹だけ、注ぎ口の中央から出す。along は噴流に沿って口から下へずらす距離（同じステップで連続するとき重ならないように）。 */
+  s.pourOne = (rnd, onCat, along = 0) => {
+    const b = s.bucket, sn = Math.sin(b.rot), cs = Math.cos(b.rot);
+    const ly0 = OPEN_Y - r * 1.05 - along;
+    const tries = 6;
+    for (let t = 0; t < tries; t++) {
+      const rad = t === 0 ? 0 : r * 0.35 * t;
+      const ang = t * 2.39996;
+      const lx = Math.cos(ang) * rad, lz = Math.sin(ang) * rad;
+      if (lx * lx + lz * lz > (OPEN_R - r * 0.95) * (OPEN_R - r * 0.95)) continue;
+      const x = b.x + lx * cs - ly0 * sn, y = b.y + lx * sn + ly0 * cs, z = lz;
+      if (world.intersectionWithShape({ x, y, z }, ID_ROT, probe) !== null) continue;
+      const id = addCat(x, y, z, sn * SPAWN_V + b.vel * 0.5 + (rnd() - 0.5) * 0.2, -cs * SPAWN_V, (rnd() - 0.5) * 0.2, rnd);
+      if (onCat) onCat(id);
+      return 1;
+    }
+    return 0;
+  };
+  s.isFrozen = (i) => !!frz[i];
+  const parkQueue = [];
+  s.takeParked = () => {
+    const pn = parkQueue.length;
+    if (!pn) return { n: 0, pose: null, ids: null };
+    const pp = new Float32Array(pn * 7), pi = new Uint32Array(pn);
+    for (let i = 0; i < pn; i++) { const k = parkQueue[i]; pp.set(pose.subarray(k * 7, k * 7 + 7), i * 7); pi[i] = ids[k]; }
+    parkQueue.length = 0;
+    return { n: pn, pose: pp, ids: pi };
   };
   s.dropOne = (rnd, onCat) => { // タイトル画面のデモ用に1匹だけ
     const b = s.bucket, x = b.x + (rnd() - 0.5) * 0.6, y = b.y + OPEN_Y - r * 1.05, z = (rnd() - 0.5) * 0.6;
@@ -220,7 +249,7 @@ export function createSim(RAPIER, opt) {
   };
   s.step = () => { s.applyWater(); world.step(); s.steps++; };
   /** 動いているねこだけ姿勢を読み直し、水底にいる数を更新し、深く沈んだねこを外す。 */
-  // 十分泳いだあと、水底の山で止まったねこだけ固定。泳いでいるねこは固定しない。処理制限・注ぎの上限はなし。
+  // 十分泳いだあと、水底の山で止まったねこだけ固定。泳いでいるねこは固定しない。止まったねこは描画側の静的メッシュへ渡す。
   const FREEZE_V2 = 0.45, FREEZE_W2 = 4.0, FREEZE_T = 0.7, frozen = [];
   let lastSyncStep = 0;
   const dead = [];
@@ -241,7 +270,7 @@ export function createSim(RAPIER, opt) {
       const v2 = v.x * v.x + v.y * v.y + v.z * v.z, w2 = w.x * w.x + w.y * w.y + w.z * w.z;
       // 山の上（または水底近く）で、しばらく泳いだあと止まったねこだけ固定。
       if (onBed && age > 7.5 && t.y < FLOOR_Y + Math.max(2.8, r * 10) && v2 < FREEZE_V2 * (age > 12 ? 2.2 : 1) && w2 < FREEZE_W2 * (age > 12 ? 2 : 1)) {
-        if ((slowT[k] += dts) > FREEZE_T) { frz[k] = 1; frozen.push(body); }
+        if ((slowT[k] += dts) > FREEZE_T) { frz[k] = 1; frozen.push(body); parkQueue.push(k); }
       } else slowT[k] = 0;
     });
     // 固定済みも含めて水底にいる数を数え直す
@@ -252,7 +281,7 @@ export function createSim(RAPIER, opt) {
     for (const h of dead) { const k = slotOf.get(h); if (k !== undefined) removeSlot(k); }
     return dead.length;
   };
-  s.clear = () => { while (n) removeSlot(n - 1); s.inside = 0; s.waterY = oceanY; s.swimN = 0; };
+  s.clear = () => { while (n) removeSlot(n - 1); s.inside = 0; s.waterY = oceanY; s.swimN = 0; s.frozen = 0; parkQueue.length = 0; };
   s.free = () => { world.free(); };
   return s;
 }

@@ -5,7 +5,7 @@
 <!--nk-autoupdate--><script>
 /* 自動更新: 新しい版が公開されたら、安全なとき（タイトル画面など・試合中でない）だけ自動で読み込み直す。記録(localStorage)には触れない。 */
 (function () {
-  var PAGE_LABEL = '2026-12-06 21:31:27';
+  var PAGE_LABEL = '2026-12-06 22:00:29';
   var URL = '/nekobin-bench/version.json', KEY = 'nkReloadFor:nekobin-bench', EVERY = 60;
   function safe() { try { return !!(document.querySelector('#screen-title.active, #screen-ranking.active') && !(document.activeElement && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName))); } catch (e) { return false; } }
   var busy = false;
@@ -31,9 +31,9 @@
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
   <meta name="theme-color" content="#fff3e2" />
   <title>ねこ瓶ベンチ β｜3D ねこベンチマーク</title>
-  <meta name="description" content="1000種類のねこを開いた海に注ぐ3D物理ベンチマーク（β版）。60秒で何匹注げるか、端末の性能で勝負！落ちたねこも全部カウント。" />
+  <meta name="description" content="1000種類のねこを開いた海に注ぐ3D物理ベンチマーク（β版）。画面が30fpsを切らない範囲で一匹ずつ高速に注ぎ、60秒の匹数を競います。落ちたねこも全部カウント。" />
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22%3E%3Ctext y=%22.9em%22 font-size=%2290%22%3E%F0%9F%90%B1%3C/text%3E%3C/svg%3E" />
-  <link rel="stylesheet" href="css/style.css?v=20261206213127" />
+  <link rel="stylesheet" href="css/style.css?v=20261206220029" />
 </head>
 <body>
   <canvas id="c"></canvas>
@@ -45,6 +45,7 @@
       <p class="kicker">3D ねこベンチマーク</p>
       <h1>ねこ瓶<span>ベンチ</span></h1>
       <p class="lead">60秒で何匹注げるか！ 水底の山からころがり落ちたねこも全部カウント。端末が速いほどたくさん注げる。<br />ねこは全<b>1000種類</b>。図鑑 <b id="dex-title">0/1000種</b></p>
+      <p class="fps-rule">画面が30fpsを切らない範囲で、できるだけ速くねこを注ぎます</p>
       <div class="modes">
         <button type="button" class="mode-card" id="card-pc"><span class="mc-ico">💻</span><b>PC版</b><small>超ミニねこ</small><span class="mc-best">ベスト <b id="best-pc">0匹</b></span></button>
         <button type="button" class="mode-card" id="card-mobile"><span class="mc-ico">📱</span><b>モバイル版</b><small>ミニねこ・スマホ最適化</small><span class="mc-best">ベスト <b id="best-mobile">0匹</b></span></button>
@@ -66,8 +67,14 @@
     <div class="hud-r panel">
       <div class="hud-time"><span>残り時間</span><b><i id="hud-time">60.0</i>秒</b></div>
       <div class="hud-best"><span>ベスト</span><b id="hud-best">0匹</b></div>
-      <div class="hud-badge"><span id="mode-badge">モバイル版</span><span id="hud-fps">60 FPS</span></div>
+      <div class="hud-badge"><span id="mode-badge">モバイル版</span></div>
+      <div class="hud-fpsbox ok" id="hud-fpsbox">
+        <div class="hud-fps-row"><b id="hud-fps">60 FPS</b></div>
+        <div class="hud-fps-bar" title="30 FPS ライン"><i id="hud-fps-fill"></i><em class="hud-fps-mark"></em></div>
+        <div class="hud-fps-hint" id="hud-fps-hint">30fpsキープ</div>
+      </div>
       <div class="hud-rate" id="hud-rate">0匹/秒</div>
+      <div class="hud-sps" id="hud-sps">0 step/秒</div>
     </div>
     <div id="kind-toast" class="kind-toast"></div>
     <div id="banners"></div>
@@ -87,8 +94,10 @@
           <dt>ベスト</dt><dd id="r-best">0匹</dd>
           <dt>種類</dt><dd id="r-kinds">0種</dd>
           <dt>平均FPS</dt><dd id="r-fps">0</dd>
+          <dt>最低FPS</dt><dd id="r-fps-min">0</dd>
           <dt>端末</dt><dd id="r-device">-</dd>
         </dl>
+        <p class="r-fps-note" id="r-fps-note">画面が30fpsを切らない範囲で、一匹ずつ注いだ数です</p>
         <p class="r-rank" id="r-rank"></p>
         <button type="button" id="btn-again" class="big-btn">もう一度</button>
         <div class="r-row"><button type="button" id="btn-result-rank" class="sub-btn">🏆 ランキング</button><button type="button" id="btn-result-title" class="sub-btn">モード選択</button></div>
@@ -113,6 +122,6 @@
     </div>
   </section>
 
-  <script type="module" src="js/main.js?v=20261206213127"></script>
+  <script type="module" src="js/main.js?v=20261206220029"></script>
 </body>
 </html>
