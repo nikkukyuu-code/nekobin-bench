@@ -204,3 +204,7 @@ dt { opacity: .7; } dd { margin: 0; font-weight: 700; word-break: break-all; }
 
 .tap-pop { position: fixed; z-index: 80; pointer-events: none; font-size: 30px; line-height: 1; transform: translate(-50%, -50%); animation: tap-pop 0.85s ease-out forwards; text-shadow: 0 1px 0 #fff, 0 4px 10px rgba(255,120,150,.35); }
 @keyframes tap-pop { 0% { opacity: 1; transform: translate(-50%, -50%) scale(.7); } 40% { opacity: 1; transform: translate(-50%, -90%) scale(1.15); } 100% { opacity: 0; transform: translate(-50%, -140%) scale(1); } }
+
+.tap-label { position: fixed; z-index: 30; text-align: center; pointer-events: none; opacity: 0; font-size: 12px; font-weight: 700; color: #fff; text-shadow: 0 1px 3px rgba(40, 30, 20, .75), 0 0 6px rgba(40, 30, 20, .45); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tap-label.show { animation: tapLabel 1.5s ease-out forwards; }
+@keyframes tapLabel { 0% { opacity: 0; transform: translateY(6px); } 12% { opacity: 1; transform: translateY(0); } 70% { opacity: 1; } 100% { opacity: 0; transform: translateY(-8px); } }

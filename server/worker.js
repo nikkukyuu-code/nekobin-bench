@@ -223,7 +223,7 @@ export default {
         if (age < MIN_RUN_MS) return err(req, 'early', '記録が早すぎます');
         if (age > MAX_TOKEN_AGE_MS) return err(req, 'late', '時間切れです');
         const mode = t.mode, cap = MODES[mode].cap;
-        const score = intIn(b.score, 0, cap), kinds = intIn(b.kinds, 0, 1000), fps = intIn(b.fps, 0, 1000);
+        const score = intIn(b.score, 0, cap), kinds = intIn(b.kinds, 0, 3000), fps = intIn(b.fps, 0, 1000);
         if (score == null || kinds == null || fps == null) return err(req, 'range', '記録が範囲外です');
         const device = cleanDevice(b.device);
         const mark = await env.DB.prepare(`UPDATE ${T.tokens} SET used_at = ? WHERE token = ? AND used_at IS NULL`).bind(now, t.token).run();

@@ -1,7 +1,9 @@
 // 猫ベンチ — 1000 kinds of cats, 48 facial expressions, 30 land + 18 swim motions, 30 cute static poses (vertex shader).
 // Everything is drawn by ONE InstancedMesh + ONE ShaderMaterial so thousands of cats stay cheap.
 import * as THREE from './vendor/three.module.min.js';
-import { NOISE_GLSL, WATERFOG_GLSL, CAUSTIC_GLSL } from './waterlib.js?v=20261207144234';
+import { NOISE_GLSL, WATERFOG_GLSL, CAUSTIC_GLSL } from './waterlib.js?v=20261207160910';
+import { COAT_GLSL } from './coat.js?v=20261207160910';
+import { designs, DESIGN_N } from './designs.js?v=20261207160910';
 
 export const COLORS = [
   ['しろ', 0xf6f1ea], ['くろ', 0x2b2627], ['ちゃトラ', 0xe8963f], ['はいいろ', 0x9a9a9e], ['クリーム', 0xf2d6a2],
@@ -42,18 +44,13 @@ export const catPose = (id) => hash(id * 11 + 29) % POSE_N;
 
 function hash(n) { n = (n ^ 61) ^ (n >>> 16); n = (n + (n << 3)) | 0; n ^= n >>> 4; n = Math.imul(n, 0x27d4eb2d); n ^= n >>> 15; return n >>> 0; }
 
-/** kind id 0..999 → unique look (pattern × color × accessory = 10×10×10) + name. */
+/** kind id 0..2999 → 3000 種のデザイン（designs.js）。key = 柄ID + 128×白斑 + 1024×しっぽ先。 */
 export function kindInfo(id) {
-  const pat = id % 10, col = Math.floor(id / 10) % 10, acc = Math.floor(id / 100) % 10;
-  const h = hash(id + 7);
-  let sec = SECOND[h % SECOND.length];
-  if (sec === COLORS[col][1]) sec = SECOND[(h + 3) % SECOND.length];
-  const accName = ACCS[acc];
-  const name = `${accName ? accName + 'の' : ''}${COLORS[col][0]}${PATTERNS[pat]}ねこ`;
+  const d = designs[((id % DESIGN_N) + DESIGN_N) % DESIGN_N];
   return {
-    id, no: id + 1, name, pattern: pat, accMask: ACC_MASK[acc],
-    c1: COLORS[col][1], c2: sec, c3: ACC_COL[(h >>> 5) % ACC_COL.length],
-    ear: 0.8 + ((h >>> 9) % 50) / 100, tail: 0.7 + ((h >>> 14) % 60) / 100, width: 0.92 + ((h >>> 20) % 18) / 100,
+    id: d.id, no: d.no, name: d.name, label: d.label, family: d.family, pat: d.pat, pattern: d.pat,
+    key: d.pat + 128 * d.wt + 1024 * d.tip, sc: d.sc, am: d.am, sd: d.sd,
+    accMask: d.accMask, accCol: d.accCol, c1: d.c1, c2: d.c2, c3: d.c3, ear: d.ear, tail: d.tail, width: d.width,
   };
 }
 
@@ -271,14 +268,14 @@ attribute float aPart;
 attribute vec3 aCol1; attribute vec3 aCol2; attribute vec3 aCol3;
 attribute vec4 aParams; // pattern, face, motion, accessory mask
 attribute vec4 aShape;  // ear, tail, width, phase
-attribute float aPose;  // 0..29 static cute pose (held while swimming or resting)
+attribute vec4 aDes;    // coat scale, amount, seed, 0..29 static cute pose (held while swimming or resting)
 attribute vec3 aWig;    // swim: tail-beat phase, amplitude, bend (turning)
 uniform float uTime; uniform float uAnimFrom;
-varying vec3 vN; varying vec3 vObj; varying vec3 vC1; varying vec3 vC2; varying vec3 vC3; varying vec2 vUv; varying float vPart; varying float vPat; varying float vFace; varying vec3 vView; varying float vFogDepth; varying vec3 vWP; varying vec3 vNW;
+varying vec4 vDes; varying vec3 vN; varying vec3 vObj; varying vec3 vC1; varying vec3 vC2; varying vec3 vC3; varying vec2 vUv; varying float vPart; varying float vPat; varying float vFace; varying vec3 vView; varying float vFogDepth; varying vec3 vWP; varying vec3 vNW;
 mat2 rot(float a){ float c=cos(a), s=sin(a); return mat2(c,-s,s,c); }
 float bit(float m, float b){ return mod(floor(m / b + 0.001), 2.0); }
 void main(){
-  vec3 p = position; vec3 n = normal; float part = aPart; float acc = aParams.w;
+  vec3 p = position; vec3 n = normal; float part = aPart; float acc = mod(aParams.w, 64.0);
   float hide = 0.0;
   if (part > 5.5 && part < 6.5) { hide = 1.0 - max(bit(acc,1.0), bit(acc,32.0)); if (bit(acc,32.0) > 0.5) { p.xz *= 1.06; p.y += (p.y + 0.2) * 1.8; } }
   if (part > 6.5 && part < 7.5) hide = 1.0 - bit(acc, 2.0);
@@ -292,7 +289,7 @@ void main(){
   p.x *= aShape.z;
   // static cute poses (全ねこ。動きとは別。泳ぎ中も休憩中もこの形を保つ)
   {
-    int pose = int(aPose + 0.5);
+    int pose = int(aDes.w + 0.5);
     bool headish = (part > 0.5 && part < 2.5) || (part > 4.5 && part < 5.5) || part > 7.5;
     bool tail = part > 2.5 && part < 3.5, ears = part > 1.5 && part < 2.5, paws = part > 3.5 && part < 4.5;
     bool front = paws && p.z > 0.05, back = paws && p.z < 0.05;
@@ -507,28 +504,33 @@ void main(){
   vN = normalize(normalMatrix * mat3(instanceMatrix) * n);
   vView = -mv.xyz;
   vWP = wp.xyz; vNW = normalize(mat3(modelMatrix) * mat3(instanceMatrix) * n);
-  vC1 = aCol1; vC2 = aCol2; vC3 = aCol3; vUv = uv; vPart = part; vPat = aParams.x; vFace = aParams.y;
+  vC1 = aCol1; vC2 = aCol2; vC3 = aCol3; vUv = uv; vPart = part; vPat = aParams.x; vFace = aParams.y; vDes = vec4(aDes.xyz, floor(aParams.w / 64.0 + 0.001));
   vFogDepth = -mv.z;
   gl_Position = projectionMatrix * mv;
 }`;
 const FRAG = /* glsl */`
 uniform sampler2D uFaces;
 uniform vec3 fogColor; uniform float fogNear; uniform float fogFar; uniform float uTime; uniform float uQ; uniform float uOcean;
-varying vec3 vN; varying vec3 vObj; varying vec3 vC1; varying vec3 vC2; varying vec3 vC3; varying vec2 vUv; varying float vPart; varying float vPat; varying float vFace; varying vec3 vView; varying float vFogDepth; varying vec3 vWP; varying vec3 vNW;
+varying vec4 vDes; varying vec3 vN; varying vec3 vObj; varying vec3 vC1; varying vec3 vC2; varying vec3 vC3; varying vec2 vUv; varying float vPart; varying float vPat; varying float vFace; varying vec3 vView; varying float vFogDepth; varying vec3 vWP; varying vec3 vNW;
 float h3(vec3 p){ p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
 float noise(vec3 x){ vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
   return mix(mix(mix(h3(i), h3(i + vec3(1,0,0)), f.x), mix(h3(i + vec3(0,1,0)), h3(i + vec3(1,1,0)), f.x), f.y),
              mix(mix(h3(i + vec3(0,0,1)), h3(i + vec3(1,0,1)), f.x), mix(h3(i + vec3(0,1,1)), h3(i + vec3(1,1,1)), f.x), f.y), f.z); }
 ${WATERFOG_GLSL}${CAUSTIC_GLSL}
+${COAT_GLSL}
+vec3 accColor(float idx){ return pow(mix(vec3(1.0), hueRGB(idx / 12.0 + 0.01), 0.78) * 0.97, vec3(2.2)); }
 void main(){
   vec3 W = vec3(0.97, 0.95, 0.92);
   vec3 p = vObj; vec3 col = vC1;
-  int part = int(vPart + 0.5); int pat = int(vPat + 0.5);
+  int part = int(vPart + 0.5); int key = int(vPat + 0.5); int pat = key - (key / 128) * 128; int wt = (key / 128) - ((key / 128) / 8) * 8; int tip = key / 1024;
+  vec3 coatC = vec3(0.5);
+  { int cpart = part == 5 ? 1 : part; vec3 cpos = part == 5 ? vec3(vObj.x * 0.92, vObj.y, 0.62) : p; if (part <= 5) coatC = coat(cpos, cpart, pat, wt, tip); }
   if (part == 5) {
     float f = floor(vFace + 0.5);
     vec2 uv = (vec2(mod(f, 6.0), floor(f / 6.0)) + vec2(vUv.x, 1.0 - vUv.y)) / vec2(6.0, 8.0);
     vec4 t = texture2D(uFaces, vec2(uv.x, 1.0 - uv.y));
     if (t.a < 0.45) discard;
+    { vec3 hc = coatC; float lk = 1.0 - smoothstep(0.045, 0.15, lum3(hc)); float isInk = 1.0 - smoothstep(0.16, 0.36, max(t.r, max(t.g, t.b))); t.rgb = mix(t.rgb, vec3(1.0, 0.92, 0.76), isInk * lk); }
     float fdep = max(uOcean - vWP.y, 0.0);
     vec3 fcol = t.rgb * (vWP.y < uOcean ? absorbK(fdep * 0.35) : vec3(1.0)) * 1.04;
     gl_FragColor = vec4(mix(fcol, fogColor, smoothstep(fogNear, fogFar, vFogDepth)), 1.0);
@@ -537,29 +539,22 @@ void main(){
     return;
   }
   if (part <= 4) {
-    bool paw = part == 4, tail = part == 3, ear = part == 2, head = part == 1;
-    if (pat == 1) { float s = sin(p.y * 16.0 + noise(p * 3.0) * 4.0 + abs(p.x) * 3.0); col = mix(vC1, vC1 * 0.55, smoothstep(0.3, 0.7, s)); }
-    else if (pat == 2) { col = mix(vC1, vC2, step(0.66, noise(p * 4.5 + 3.1))); }
-    else if (pat == 3) { if ((p.z > 0.12 && p.y < -0.12 && !tail) || paw || (head && p.y < 0.12 && p.z > 0.3 && abs(p.x) < 0.35)) col = W; }
-    else if (pat == 4) { col = W; float a = noise(p * 2.6 + 1.7), b = noise(p * 2.6 + 9.3); if (a > 0.52) col = vC1; if (b > 0.58) col = vC2; if (ear || tail) col = mix(vC1, vC2, step(0.5, b)); }
-    else if (pat == 5) { col = mix(vec3(0.96, 0.9, 0.8), vC1, 0.35); float d = 0.0; if (ear || tail || paw) d = 1.0; if (head && p.z > 0.25) d = smoothstep(0.42, 0.1, length(p.xy - vec2(0.0, 0.12))); col = mix(col, vC2 * 0.8, d); }
-    else if (pat == 6) { if (p.y < -0.32 + (noise(p * 3.0) - 0.5) * 0.2 || paw) col = W; }
-    else if (pat == 7) { col = mix(vC1, vC2, step(0.5, noise(p * 6.0))); col = mix(col, vec3(0.2, 0.14, 0.1), step(0.72, noise(p * 9.0 + 4.0)) * 0.6); }
-    else if (pat == 8) { if (paw || (tail && p.y > -0.05) || (p.z > 0.4 && p.y < -0.2 && p.y > -0.55)) col = W; }
-    else if (pat == 9) { if ((head && p.z > 0.0 && p.y < 0.36 - abs(p.x) * 1.1) || (!head && p.y < -0.3 && !tail) || paw) col = W; }
+    bool paw = part == 4, ear = part == 2;
+    col = coatC;
     if (ear) {
       float inner = smoothstep(0.18, 0.03, length(vec2(abs(p.x) - 0.36, p.y - 0.76))) * smoothstep(-0.02, 0.10, p.z);
-      col = mix(col, vec3(1.0, 0.72, 0.78), inner * 0.9);
+      col = mix(col, pat >= 100 ? vC3 : vec3(1.0, 0.72, 0.78), inner * (pat >= 100 ? 0.8 : 0.9));
     }
     if (paw) {
       float pad = smoothstep(0.14, 0.02, length(vec2(p.x - sign(p.x) * 0.3, p.z))) * smoothstep(-0.78, -0.96, p.y);
-      col = mix(col, vec3(1.0, 0.72, 0.78), pad * 0.55);
+      col = mix(col, pat >= 100 ? vC3 : vec3(1.0, 0.72, 0.78), pad * (pat >= 100 ? 0.7 : 0.55));
     }
   } else if (part == 7 || part == 10) { col = vec3(1.0, 0.82, 0.25); }
-  else if (part == 9) { col = mix(vC3, W, step(0.5, fract(p.y * 7.0))); }
-  else { col = vC3; }
+  else if (part == 9) { col = mix(accColor(vDes.w), W, step(0.5, fract(p.y * 7.0))); }
+  else { col = accColor(vDes.w); }
   vec3 n = normalize(vN); vec3 v = normalize(vView);
   vec3 nW = normalize(vNW);
+  if (pat == 106 && part <= 4) { float fzz = part == 1 ? fzone(p) : 0.0; float ph = dot(n, v) * 1.3 + p.y * 0.6 + p.x * 0.3 + uTime * 0.04; vec3 ir = mix(vC2, vC3, 0.5 + 0.5 * sin(ph * 6.2832)); ir = mix(ir, srgbLin(mix(vec3(1.0), hueRGB(fract(ph * 0.55)), 0.40)), 0.5); col = mix(vC1, ir, 0.7 * (1.0 - fzz * 0.9)); }
   if (uQ > 2.5 && part <= 4) { vec3 fn = vec3(noise(vObj * 31.0 + 1.7), noise(vObj * 38.0), noise(vObj * 27.0 + 4.1)) - 0.5; n = normalize(n + fn * 0.20); }
   vec3 L = normalize(vec3(0.4, 0.9, 0.55));
   float ndl = dot(n, L);
@@ -588,7 +583,8 @@ void main(){
   float spec = pow(max(dot(reflect(-L, n), v), 0.0), mix(20.0, 40.0, float(part >= 6))) * mix(0.11, 0.4, float(part >= 6));
   if (uQ > 1.5 && part <= 4) spec += pow(max(dot(reflect(-L, n), v), 0.0), 90.0) * 0.12;
   if (vFace > 29.5) { c = mix(c, c * vec3(0.82, 0.95, 1.08), 0.28); spec += 0.08; }
-  gl_FragColor = vec4(c + sunC * spec, 1.0);
+  if (gMetal > 0.01 && part <= 4) { spec += pow(max(dot(reflect(-L, n), v), 0.0), 18.0) * 0.30 * gMetal; c = mix(c, c * vec3(0.90, 0.97, 1.08) + skyL * 0.07, 0.6 * gMetal); }
+  gl_FragColor = vec4(c + sunC * spec + gEm * (part <= 4 ? 1.0 : 0.0), 1.0);
   gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, smoothstep(fogNear, fogFar, vFogDepth));
   #include <tonemapping_fragment>
   #include <colorspace_fragment>

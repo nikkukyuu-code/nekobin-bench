@@ -1,11 +1,11 @@
 // 猫ベンチ — 泳ぎ専用 Web Worker。描画とは別スレッドで、ねこの泳ぎを固定 1/60 秒ステップで計算する。
 // ねこは猫出しの出口から空中に出て水面まで落ちる。出す間隔はメインスレッドが測った描画FPSに合わせて送ってくる。
 // 計算が実時間に遅れそうなときはこちらでも間隔を広げる（動きがスローモーションにならないように）。
-import { createSim, catKind, DT } from './physics-core.js?v=20261207144234';
+import { createSim, catKind, DT } from './physics-core.js?v=20261207160910';
 
 const RUN_MS = 60000, SNAP_MS = 16;
 let sim = null, mode = 'idle'; // idle | demo | run | settle
-let runEnd = 0, autoPour = true, runKinds = new Uint8Array(1000), newKinds = [];
+let runEnd = 0, autoPour = true, runKinds = new Uint8Array(3000), newKinds = [];
 let bufPose = null, haveBuf = true, lastSnap = 0, paceT = 0, demoT = 0, pendingView = null;
 let spsWin = 0, spsT = 0, sps = 0, poured = 0;
 let pourInterval = 150, pourNext = 0, stepMsEma = 1, epoch = 0;
@@ -76,7 +76,7 @@ function snapshot(now, force) {
 function reset(opt) {
   sim = createSim(opt);
   if (pendingView && sim.setView) sim.setView(pendingView);
-  poured = 0; runKinds = new Uint8Array(1000); newKinds = []; spsWin = 0; spsT = performance.now();
+  poured = 0; runKinds = new Uint8Array(3000); newKinds = []; spsWin = 0; spsT = performance.now();
   pourInterval = 150; pourNext = 0; stepMsEma = 1;
 }
 
@@ -89,7 +89,7 @@ onmessage = (e) => {
   if (m.t === 'init') { epoch = m.ep | 0; reset(m.opt); mode = m.demo ? 'demo' : 'idle'; paceT = performance.now(); demoT = 0; kick(); postMessage({ t: 'loaded', version: 'swim-1' }); postMessage({ t: 'ready' }); return; }
   if (m.t === 'start') { // 計測開始（60秒は Worker 自身の時計で測る）
     if (!sim) return;
-    sim.clear(); poured = 0; runKinds = new Uint8Array(1000); newKinds = []; autoPour = m.auto !== false;
+    sim.clear(); poured = 0; runKinds = new Uint8Array(3000); newKinds = []; autoPour = m.auto !== false;
     if (Number.isFinite(m.interval) && m.interval > 0) pourInterval = m.interval;
     if (Number.isFinite(m.liveCap) && m.liveCap > 0) sim.setLiveCap(m.liveCap);
     mode = 'run'; runEnd = performance.now() + RUN_MS; spsWin = 0; spsT = performance.now();

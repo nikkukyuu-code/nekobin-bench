@@ -1,15 +1,16 @@
 // 猫ベンチ — 3D ねこ注ぎベンチマーク (three.js 描画 + 猫出しからの落下と水中の泳ぎを Web Worker で計算)
 import * as THREE from './vendor/three.module.min.js';
-import { catKind, catFace, catMotion, catPhase, catScale, OPEN_R, OPEN_Y, SKY_PAD, bucketYOf, worldDims, oceanSurface, SWIM_TYPES, swimTypeOf } from './physics-core.js?v=20261207144234';
-import { buildUnderwater, U as WU } from './underwater.js?v=20261207144234';
-import { createQuality, parseForcedTier, TIERS } from './quality.js?v=20261207144234';
-import { createPost } from './post.js?v=20261207144234';
-import { BUILD_TIME } from './version.js?v=20261207144234';
-import { kindInfo, makeFaceAtlas, makeCatGeometry, makeCatMaterial, FACES, MOTIONS, POSES, catPose } from './cats.js?v=20261207144234';
-import * as fx from './fx.js?v=20261207144234';
-import { detectDevice, isMobileLike, deviceClass, canRankMode, RANK_LOCK_MSG } from './device.js?v=20261207144234';
-import * as rank from './rank.js?v=20261207144234';
-import { createPace, PACE_TARGET, PACE_FLOOR, rateMaxOf } from './pace.js?v=20261207144234';
+import { catKind, catFace, catMotion, catPhase, catScale, OPEN_R, OPEN_Y, SKY_PAD, bucketYOf, worldDims, oceanSurface, SWIM_TYPES, swimTypeOf } from './physics-core.js?v=20261207160910';
+import { buildUnderwater, U as WU } from './underwater.js?v=20261207160910';
+import { createQuality, parseForcedTier, TIERS } from './quality.js?v=20261207160910';
+import { createPost } from './post.js?v=20261207160910';
+import { BUILD_TIME } from './version.js?v=20261207160910';
+import { DESIGN_N } from './designs.js?v=20261207160910';
+import { kindInfo, makeFaceAtlas, makeCatGeometry, makeCatMaterial, FACES, MOTIONS, POSES, catPose } from './cats.js?v=20261207160910';
+import * as fx from './fx.js?v=20261207160910';
+import { detectDevice, isMobileLike, deviceClass, canRankMode, RANK_LOCK_MSG } from './device.js?v=20261207160910';
+import * as rank from './rank.js?v=20261207160910';
+import { createPace, PACE_TARGET, PACE_FLOOR, rateMaxOf } from './pace.js?v=20261207160910';
 
 const $ = (id) => document.getElementById(id);
 const RUN_SEC = 60;
@@ -30,15 +31,15 @@ const MILESTONES = [100, 500, 1000, 2000, 3000, 5000, 10000, 20000, 30000, 50000
 function lsGet(k) { try { return localStorage.getItem(k) || localStorage.getItem(k + '-bak') || ''; } catch (_) { return ''; } }
 function lsSet(k, v) { try { localStorage.setItem(k, v); localStorage.setItem(k + '-bak', v); } catch (_) {} }
 function lsDel(k) { try { localStorage.removeItem(k); localStorage.removeItem(k + '-bak'); } catch (_) {} }
-const K_BEST = 'nekobin-best-v2', K_DEX = 'nekobin-dex-v1', K_SOUND = 'nekobin-sound', K_MODE = 'nekobin-mode';
+const K_BEST = 'nekobin-best-v2', K_DEX = 'nekobin-dex-v2', K_SOUND = 'nekobin-sound', K_MODE = 'nekobin-mode';
 // Official ranking reset: ignore and drop the pre-release local best (title / HUD / result).
 lsDel('nekobin-best-v1');
 let bests = (() => { try { return JSON.parse(lsGet(K_BEST) || '{}'); } catch (_) { return {}; } })();
 function setBest(mode, v) { if (v > (bests[mode] || 0)) { bests[mode] = v; lsSet(K_BEST, JSON.stringify(bests)); } }
-const dex = new Uint8Array(1000);
-(() => { const s = lsGet(K_DEX); if (s) { try { const b = atob(s); for (let i = 0; i < 1000; i++) dex[i] = (b.charCodeAt(i >> 3) >> (i & 7)) & 1; } catch (_) {} } })();
+const dex = new Uint8Array(DESIGN_N);
+(() => { const s = lsGet(K_DEX); if (s) { try { const b = atob(s); for (let i = 0; i < DESIGN_N; i++) { const ch = b.charCodeAt(i >> 3); if (ch === ch) dex[i] = (ch >> (i & 7)) & 1; } } catch (_) {} } })();
 let dexCount = dex.reduce((a, b) => a + b, 0), dexDirty = false;
-function saveDex() { if (!dexDirty) return; const bytes = new Uint8Array(125); for (let i = 0; i < 1000; i++) if (dex[i]) bytes[i >> 3] |= 1 << (i & 7); lsSet(K_DEX, btoa(String.fromCharCode(...bytes))); dexDirty = false; }
+function saveDex() { if (!dexDirty) return; const bytes = new Uint8Array(Math.ceil(DESIGN_N / 8)); for (let i = 0; i < DESIGN_N; i++) if (dex[i]) bytes[i >> 3] |= 1 << (i & 7); lsSet(K_DEX, btoa(String.fromCharCode(...bytes))); dexDirty = false; }
 
 /* ---------- version label ---------- */
 const fmt = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Tokyo', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
@@ -148,12 +149,12 @@ function makeInst(geo, c, attrs) {
   const mesh = new THREE.InstancedMesh(geo, catMat, c);
   mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); mesh.count = 0; mesh.frustumCulled = false;
   geo.setAttribute('aCol1', attrs.col1); geo.setAttribute('aCol2', attrs.col2); geo.setAttribute('aCol3', attrs.col3);
-  geo.setAttribute('aParams', attrs.params); geo.setAttribute('aShape', attrs.shape); geo.setAttribute('aPose', attrs.pose); geo.setAttribute('aWig', attrs.wig);
+  geo.setAttribute('aParams', attrs.params); geo.setAttribute('aShape', attrs.shape); geo.setAttribute('aDes', attrs.des); geo.setAttribute('aWig', attrs.wig);
   return mesh;
 }
 function makeAttrs(c) {
   const mk = (k) => { const a = new THREE.InstancedBufferAttribute(new Float32Array(c * k), k); a.setUsage(THREE.DynamicDrawUsage); return a; };
-  return { col1: mk(3), col2: mk(3), col3: mk(3), params: mk(4), shape: mk(4), pose: mk(1), wig: mk(3) };
+  return { col1: mk(3), col2: mk(3), col3: mk(3), params: mk(4), shape: mk(4), des: mk(4), wig: mk(3) };
 }
 /** 軽量メッシュの入れ物を、必要な数まで倍々で広げる（広げるときは見た目の属性をコピーする） */
 function ensureLo(n) {
@@ -161,7 +162,7 @@ function ensureLo(n) {
   let c = Math.max(1024, loCap); while (c < n) c *= 2;
   try {
     const aL = makeAttrs(c);
-    if (attrLo) for (const k of ['col1', 'col2', 'col3', 'params', 'shape', 'pose']) aL[k].array.set(attrLo[k].array.subarray(0, Math.min(loCap, c) * aL[k].itemSize));
+    if (attrLo) for (const k of ['col1', 'col2', 'col3', 'params', 'shape', 'des']) aL[k].array.set(attrLo[k].array.subarray(0, Math.min(loCap, c) * aL[k].itemSize));
     if (catsLo) { sceneRoot.remove(catsLo); catsLo.dispose(); }
     catsLo = makeInst(catGeoLo, c, aL); attrLo = aL; sceneRoot.add(catsLo);
     const ids = new Int32Array(c); if (slotIdLo) ids.set(slotIdLo.subarray(0, Math.min(slotIdLo.length, c))); slotIdLo = ids;
@@ -223,7 +224,7 @@ let fpsSamples = 0, fpsSum = 0, deviceName = '判定中…', lastTick = 0, newKi
 detectDevice().then((d) => { deviceName = d; $('device-name').textContent = d; });
 
 /* ---------- physics worker ---------- */
-const worker = new Worker(new URL('./physics-worker.js?v=20261207144234', import.meta.url), { type: 'module' });
+const worker = new Worker(new URL('./physics-worker.js?v=20261207160910', import.meta.url), { type: 'module' });
 let physReady = false, physVersion = '';
 function postW(m, tr) { worker.postMessage(m, tr || []); }
 worker.onerror = (e) => { console.error('physics worker error', e.message || e); };
@@ -245,11 +246,12 @@ function writeLook(at, slot, id, swim) {
   _c.setHex(k.c1); at.col1.setXYZ(slot, _c.r, _c.g, _c.b);
   _c.setHex(k.c2); at.col2.setXYZ(slot, _c.r, _c.g, _c.b);
   _c.setHex(k.c3); at.col3.setXYZ(slot, _c.r, _c.g, _c.b);
-  at.params.setXYZW(slot, k.pattern, catFace(id, swim), catMotion(id, swim), k.accMask);
+  at.params.setXYZW(slot, k.key, catFace(id, swim), catMotion(id, swim), k.accMask + 64 * k.accCol);
+  at.des.setXYZ(slot, k.sc, k.am, k.sd);
   at.shape.setXYZW(slot, k.ear, k.tail, k.width, catPhase(id));
   let pose = catPose(id);
   if (swim && (pose === 3 || pose === 19)) pose = pose === 3 ? 4 : 14; // 泳ぎ中はあおむけ・ふんぞりを使わない
-  at.pose.setX(slot, pose);
+  at.des.setW(slot, pose);
 }
 
 function writeMatrix(arr, slot, pose, p, s) {
@@ -282,7 +284,7 @@ function applyPosePreview() {
   if (catsLo) { catsLo.count = 0; catsLo.visible = false; }
   const pi = posePreviewIdx, id = 3 + ((pi * 41) % 997);
   writeLook(attrHi, 0, id, false);
-  attrHi.pose.setX(0, pi);
+  attrHi.des.setW(0, pi);
   let yaw = 0.72;
   if (pi === 3) yaw = 0.72 + Math.PI;
   if (pi === 4 || pi === 14 || pi === 26) yaw = 0.38;
@@ -426,7 +428,7 @@ function flushOne(mesh, attrs, count) {
 }
 function flushLook(attrs, a, b) {
   if (b <= a) return;
-  for (const at of [attrs.col1, attrs.col2, attrs.col3, attrs.params, attrs.shape, attrs.pose]) { at.clearUpdateRanges(); at.addUpdateRange(a * at.itemSize, (b - a) * at.itemSize); at.needsUpdate = true; }
+  for (const at of [attrs.col1, attrs.col2, attrs.col3, attrs.params, attrs.shape, attrs.des]) { at.clearUpdateRanges(); at.addUpdateRange(a * at.itemSize, (b - a) * at.itemSize); at.needsUpdate = true; }
 }
 /** 描画直前に1回だけ GPU へ送る */
 function flushInstances() {
@@ -472,7 +474,7 @@ function writeShowLook(at, slot, id, kind) {
   const k = kind | 0;
   at.params.setY(slot, blinkFace(SHOW_FACE[k] ?? 8));
   at.params.setZ(slot, SHOW_MOTION[k] ?? 25);
-  at.pose.setX(slot, SHOW_POSE[k] ?? 27);
+  at.des.setW(slot, SHOW_POSE[k] ?? 27);
 }
 function writeApproachLook(at, slot, id, kind) {
   writeLook(at, slot, id, true);
@@ -509,7 +511,24 @@ function callCatAt(cx, cy, generous) {
   fx.unlockAudio();
   fx.popTap(cx, cy);
   fx.meow();
+  tapLabel(cx, cy, id);
   return id;
+}
+let tapLabelEl = null, tapLabelT = 0;
+/** 呼んだねこのデザイン名（No.＋柄）を指先にちいさく出す */
+function tapLabel(cx, cy, id) {
+  try {
+    const k = kindInfo(catKind(id));
+    if (!tapLabelEl) { tapLabelEl = document.createElement('div'); tapLabelEl.className = 'tap-label'; document.body.appendChild(tapLabelEl); }
+    const el = tapLabelEl;
+    el.textContent = `No.${k.no} ${k.label}`;
+    const w = Math.min(window.innerWidth - 12, 220);
+    el.style.left = Math.max(6, Math.min(window.innerWidth - w - 6, cx - w / 2)) + 'px';
+    el.style.width = w + 'px';
+    el.style.top = Math.max(8, cy - 46) + 'px';
+    el.classList.remove('show'); void el.offsetWidth; el.classList.add('show');
+    clearTimeout(tapLabelT); tapLabelT = setTimeout(() => el.classList.remove('show'), 1500);
+  } catch (_) {}
 }
 canvas.addEventListener('pointerdown', (e) => {
   if (state !== 'run' && state !== 'count') return;
@@ -559,7 +578,7 @@ function refreshTitle() {
     if (lock) lock.hidden = (m === cls);
   }
   $('btn-start').textContent = MODES[curMode].label + 'でスタート';
-  $('dex-title').textContent = `${dexCount}/1000種`;
+  $('dex-title').textContent = `${dexCount}/${DESIGN_N}種`;
   const rule = $('fps-rule'); if (rule) rule.textContent = rateRuleText(curMode);
   const hint = $('rank-hint');
   if (hint) hint.hidden = canRankMode(curMode);
@@ -658,7 +677,7 @@ function updateFpsHud() {
 }
 function updateHud(left) {
   $('hud-count').textContent = poured;
-  $('hud-kinds').textContent = `${dexCount}/1000種`; $('hud-run-kinds').textContent = `今回 ${runKinds.size}種`;
+  $('hud-kinds').textContent = `${dexCount}/${DESIGN_N}種`; $('hud-run-kinds').textContent = `今回 ${runKinds.size}種`;
   $('hud-time').textContent = left.toFixed(1); $('hud-time').classList.toggle('hurry', left <= 10);
   $('hud-best').textContent = Math.max(prevBest, bestBroken ? poured : 0) + '匹';
   updateFpsHud(); updateQHud();
@@ -677,7 +696,7 @@ async function finishRun() {
   setBest(curMode, score);
   fx.whistle(); popBanner('しゅうりょう！', 'end', 1400);
   $('r-score').textContent = score;
-  $('r-kinds').textContent = `${kinds}種（図鑑 ${dexCount}/1000）`; $('r-fps').textContent = avgFps + ' FPS'; $('r-device').textContent = deviceName;
+  $('r-kinds').textContent = `${kinds}種（図鑑 ${dexCount}/${DESIGN_N}）`; $('r-fps').textContent = avgFps + ' FPS'; $('r-device').textContent = deviceName;
   if ($('r-fps-min')) $('r-fps-min').textContent = minFps + ' FPS';
   if ($('r-fps-note')) $('r-fps-note').textContent = curMode === 'pc' ? '画面が20fpsを切らない範囲で、一匹ずつ注いだ数です（最速は約300匹/秒＝約3ミリ秒に1匹）' : '画面が20fpsを切らない範囲で、一匹ずつ注いだ数です（最速は約75匹/秒＝約13ミリ秒に1匹）';
   $('r-mode').textContent = M.label; $('r-best').textContent = Math.max(score, prevBest) + '匹';

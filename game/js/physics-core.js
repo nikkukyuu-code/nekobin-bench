@@ -57,7 +57,7 @@ export function seabedDecor(hx, _hz, zNear = PLAY_Z_NEAR, zFar = PLAY_Z_FAR) {
 
 // ねこID → 種類・表情・動き・位相・大きさ（メインスレッドと同じ関数）
 export function h32(n) { n = (n ^ 61) ^ (n >>> 16); n = (n + (n << 3)) | 0; n ^= n >>> 4; n = Math.imul(n, 0x27d4eb2d); n ^= n >>> 15; return n >>> 0; }
-export const catKind = (id) => h32(id * 2 + 1) % 1000;
+export const catKind = (id) => h32(id * 2 + 1) % 3000;
 export const catFace = (id, swim = false) => swim ? 30 + (h32(id * 3 + 11) % 18) : h32(id * 3 + 11) % 30;
 export const catMotion = (id, swim = false) => swim ? 30 + (h32(id * 5 + 17) % 18) : h32(id * 5 + 17) % 30;
 export const catPhase = (id) => (h32(id * 7 + 3) & 1023) / 1024;
