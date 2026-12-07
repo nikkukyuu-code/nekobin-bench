@@ -10,7 +10,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .title-card { position: relative; display: flex; flex-direction: column; width: min(560px, 100%); max-height: 100%; min-height: 0; overflow: hidden; overscroll-behavior: contain; background: var(--card); border-radius: 24px; padding: clamp(8px, 1.6vh, 18px) clamp(10px, 2.2vw, 20px) clamp(8px, 1.2vh, 14px); text-align: center; box-shadow: 0 12px 40px rgba(160, 90, 30, .25); border: 3px solid #ffe0bd; }
 .kicker { margin: 0; color: var(--or); font-weight: 800; letter-spacing: .1em; font-size: clamp(10px, 1.6vh, 13px); }
 h1 { margin: 0; font-size: clamp(24px, 5.6vh, 52px); letter-spacing: .02em; line-height: 1.12; text-shadow: 0 3px 0 #ffd7ae; overflow-wrap: anywhere; }
-h1 span { color: var(--or); }
+h1 .nk-name > span { color: var(--or); }
 .lead { margin: 4px 0 6px; font-size: clamp(11px, 1.7vh, 14px); line-height: 1.4; }
 .modes { display: grid; grid-template-columns: 1fr 1fr; gap: clamp(6px, 1vh, 10px); margin: 0 0 clamp(6px, 1vh, 10px); flex: 0 0 auto; }
 .mode-card { display: flex; flex-direction: column; align-items: center; gap: 1px; padding: clamp(6px, 1.2vh, 12px) 6px; border-radius: 16px; border: 3px solid #f3dcc2; background: #fffdf9; transition: transform .15s; }
