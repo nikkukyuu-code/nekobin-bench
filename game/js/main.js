@@ -11,6 +11,8 @@ import { kindInfo, makeFaceAtlas, makeCatGeometry, makeCatMaterial, FACES, MOTIO
 import * as fx from './fx.js?v=20261207221607';
 import { detectDevice, detectDeviceSync, parseDeviceLine, isMobileLike, deviceClass, canRankMode, RANK_LOCK_MSG } from './device.js?v=20261207221607';
 import * as rank from './rank.js?v=20261207221607';
+import { createBoost, BOOST_FPS } from './boost.js?v=20261207221607';
+import { createBoostFx } from './boostfx.js?v=20261207221607';
 import { createPace, PACE_TARGET, PACE_FLOOR, rateMaxOf } from './pace.js?v=20261207221607';
 
 const $ = (id) => document.getElementById(id);
@@ -250,6 +252,20 @@ addEventListener('resize', resize);
 let state = 'title', runStart = 0, lastT = 0, rafN = 0, rendN = 0, fpsTrue = 60, fpsWinT = 0, fpsWinN = 0, autoPour = true, bucketX = 0, bucketTarget = 0, keyDir = 0, bucketVel = 0, bucketRot = 0, stepsPerSec = 0, totalSteps = 0, snapN = 0, catsPerSec = 0, rateWinT = 0, rateWinP = 0, lastPlop = 0, plopP = 0, workerDone = false;
 let inside = 0, poured = 0, runKinds = new Set(), nextMilestone = 0, prevBest = 0, bestBroken = false, token = null, fpsEma = 60;
 const pace = createPace();
+/* ブースト：倍率 liveMult を「注ぐ速さ」にかける（20fpsを守る pace はそのまま効く）。1秒に出せる数のエンジン上限として間隔は 0.15ms（約6600匹/秒）より短くしない。 */
+const boost = createBoost();
+let bfx = null; try { bfx = createBoostFx(fx); } catch (_) {}
+let liveMult = 1, boostDbgFps = null, boostTimers = [];
+const BOOST_MIN_INTERVAL_MS = 0.15;
+function boostReset() { boost.reset(); liveMult = 1; for (const id of boostTimers) clearTimeout(id); boostTimers = []; if (bfx) bfx.reset(); }
+function onBoostEvent(ev) {
+  if (!ev || ev.type === 'none') return;
+  if (ev.type === 'start') {
+    if (bfx) bfx.start();
+    boostTimers.push(setTimeout(() => { if (state !== 'run') return; liveMult = ev.mult; if (bfx) bfx.double(ev.mult, ev.level); }, 900));
+  } else if (ev.type === 'double') { liveMult = ev.mult; if (bfx) bfx.double(ev.mult, ev.level); }
+  else if (ev.type === 'stop') { if (bfx) bfx.stop(ev.mult, ev.level); }
+}
 let paceHold = null;
 let physStepMs = 1, lastPaceSent = 0, lastPaceLog = 0, paceLog = [];
 let fpsSamples = 0, fpsSum = 0, deviceName = '判定中…', lastTick = 0, newKindToast = 0;
@@ -765,7 +781,7 @@ function toTitle() {
   postW({ t: 'stop', demo: true });
   fx.clearFx(); const bn = $('banners'); if (bn) bn.innerHTML = '';
   $('result').classList.remove('show');
-  state = 'title'; resetTouchHint(); saveDex(); clearCats(); lastT = 0; applyPaceMode(); pace.reset();
+  state = 'title'; resetTouchHint(); saveDex(); clearCats(); lastT = 0; applyPaceMode(); pace.reset(); boostReset();
   buildWorld(curMode, true); refreshTitle(); show('screen-title');
   document.body.classList.remove('playing');
 }
@@ -790,7 +806,7 @@ function startCountdown() {
   $('mode-badge').textContent = M.label;
   inside = 0; poured = 0; runKinds = new Set(); nextMilestone = 0; bestBroken = false; prevBest = bests[curMode] || 0; token = null;
   workerDone = false; plopP = 0; catsPerSec = 0; stepsPerSec = 0; totalSteps = 0; bucketX = bucketTarget = 0; bucketVel = 0; bucketRot = 0; fpsSum = 0; fpsSamples = 0;
-  applyPaceMode(); pace.reset(); paceHold = null; lastPaceSent = 0; lastPaceLog = 0; paceLog = []; physStepMs = 1; lastT = 0; resScale = 1;
+  applyPaceMode(); pace.reset(); boostReset(); paceHold = null; lastPaceSent = 0; lastPaceLog = 0; paceLog = []; physStepMs = 1; lastT = 0; resScale = 1;
   if (!autoPour) toggleAuto();
   updateHud(RUN_SEC);
   setBackVisible(true);
@@ -857,6 +873,8 @@ async function finishRun() {
   $('r-kinds').textContent = `${kinds}種（図鑑 ${dexCount}/${DESIGN_N}）`; $('r-fps').textContent = avgFps + ' FPS'; $('r-device').textContent = deviceName; $('r-device').dataset.locked = '1';
   if ($('r-fps-min')) $('r-fps-min').textContent = minFps + ' FPS';
   if ($('r-fps-note')) $('r-fps-note').textContent = curMode === 'pc' ? '画面が20fpsを切らない範囲で、一匹ずつ注いだ数です（最速は約300匹/秒＝約3ミリ秒に1匹）' : '画面が20fpsを切らない範囲で、一匹ずつ注いだ数です（最速は約75匹/秒＝約13ミリ秒に1匹）';
+  { const rb = $('r-boost'); if (rb) rb.textContent = boost.maxMult > 1 ? `🔥 ブースト最大 ×${boost.maxMult}` : 'ブーストなし（残り20秒で30fps未満）'; }
+  if (bfx) bfx.hideLive();
   $('r-mode').textContent = M.label; $('r-best').textContent = Math.max(score, prevBest) + '匹';
   $('r-new').classList.toggle('show', isNew && score > 0);
   if (!canRankMode(curMode)) {
@@ -880,7 +898,7 @@ function updatePourPace(now, dt, rawDt) {
   pace.update(dt, rawDt, state === 'run', (now - runStart) / 1000, stepsPerSec, physStepMs);
   fpsEma = pace.fpsEma;
   if (state !== 'run') return;
-  const iv = paceHold ? paceHold.interval : pace.interval;
+  const iv = paceHold ? paceHold.interval : Math.max(BOOST_MIN_INTERVAL_MS, pace.interval / liveMult);
   if (now - lastPaceSent > 80) { lastPaceSent = now; postW({ t: 'pace', interval: iv }); }
   if (now - lastPaceLog >= 500) {
     lastPaceLog = now;
@@ -956,6 +974,7 @@ function loop() {
   updateWater(dt, now / 1000);
   tickTouchHint(now);
   if (state === 'run') {
+    onBoostEvent(boost.update(left, boostDbgFps != null ? boostDbgFps : pace.fpsSmooth));
     if (prevBest > 0 && !bestBroken && poured > prevBest) { bestBroken = true; fx.fanfare(); fx.fireworks(4); fx.confetti(120, innerWidth / 2, innerHeight * 0.3, 1.2); popBanner('🎉 ベスト更新！ 🎉', 'best', 2600); }
     let ms = 0; while (nextMilestone < MILESTONES.length && poured >= MILESTONES[nextMilestone]) ms = MILESTONES[nextMilestone++];
     if (ms) { popBanner(`${ms.toLocaleString('ja-JP')}匹突破！`, 'ms', 1300); fx.chime(); fx.confetti(40, innerWidth / 2, innerHeight * 0.35, 0.8); }
@@ -1078,8 +1097,18 @@ buildWorld(curMode, true); refreshTitle(); show('screen-title');
   } catch (e) { console.warn('warm-up', e); }
   resize();
 })();
+/* ---------- お知らせ（ブースト追加・1回だけ）: 閉じたらこのブラウザでは二度と出ない ---------- */
+(() => {
+  const K = 'nekobench-notice-boost-v1', ov = $('notice-boost');
+  if (!ov || lsGet(K)) return;
+  const close = () => { lsSet(K, '1'); ov.hidden = true; document.removeEventListener('keydown', onKey); };
+  const onKey = (e) => { if (e.key === 'Escape' || e.key === 'Enter') close(); };
+  $('btn-notice-close').addEventListener('click', close);
+  document.addEventListener('keydown', onKey);
+  ov.hidden = false;
+})();
 requestAnimationFrame(loop);
-window.__nb = { get state() { return state; }, get deviceClass() { return deviceClass(); }, get canRank() { return canRankMode(curMode); }, get mode() { return curMode; }, get poured() { return poured; }, get cats() { return snapN; }, get hi() { return catsHi ? catsHi.count : 0; }, get lo() { return catsLo ? catsLo.count : 0; }, get rate() { return catsPerSec; }, get sps() { return stepsPerSec; }, get ticks() { return totalSteps; }, get waterY() { return waterY; }, perf, get bucketRot() { return bucketRot; }, get device() { return deviceName; }, get token() { return token; }, kindInfo, get camera() { return camera; }, get scene() { return scene; }, hideWater() { if (aq) aq.hideWater(); }, get dims() { return { hx: M.hx, hz: M.hz, H: M.H, bx: M.bx, zNear: M.zNear, zFar: M.zFar, width: M.hx * 2, depth: (M.zNear ?? 0) - (M.zFar ?? 0), surface: oceanSurface(M.H), bucketY: bucketYOf(M.H), openY: bucketYOf(M.H) + OPEN_Y, hi: M.hi }; }, poseOf: catPose, poses: POSES, posePreview, get fps() { return fpsTrue; }, get fpsSmooth() { return pace.fpsSmooth; }, get fpsMin() { return pace.fpsMin; }, get rafN() { return rafN; }, get rendN() { return rendN; }, get interval() { return pace.interval; }, get rateMax() { return pace.rateMax; }, get protecting() { return pace.protect; }, get paceLog() { return paceLog; }, get longTasks() { return longTasks; }, swimTypes: SWIM_TYPES.map((t) => t.name), swimTypeOf, get catPose() { return snapPending; }, get falling() { return fallingNow; }, get liveCap() { return pace.liveCap; }, get resScale() { return resScale; }, get pixelRatio() { return lastPr; }, poke(m) { postW(m); }, capturePng() { flushInstances(); renderFrame(performance.now()); return renderer.domElement.toDataURL("image/png"); }, captureJpeg(maxW=1280,q=0.9) { flushInstances(); renderFrame(performance.now()); const src=renderer.domElement; const w=Math.min(maxW,src.width), h=Math.round(w*src.height/src.width); const c=document.createElement("canvas"); c.width=w; c.height=h; c.getContext("2d").drawImage(src,0,0,w,h); return c.toDataURL("image/jpeg",q); }, pickCat, callCatAt, get shows() { return [...showMap.entries()]; }, get pickN() { return pickN; }, get bucketX() { return bucketX; },
+window.__nb = { get boost() { return { mult: boost.mult, live: liveMult, level: boost.level, stopped: boost.stopped, max: boost.maxMult }; }, boostFps(v) { boostDbgFps = v == null ? null : +v; }, boostFxDbg(ev, hold) { if (bfx && hold) bfx.holdMs = hold; if (ev.type === 'reset') { if (bfx) bfx.reset(); return; } onBoostEvent(ev); }, get state() { return state; }, get deviceClass() { return deviceClass(); }, get canRank() { return canRankMode(curMode); }, get mode() { return curMode; }, get poured() { return poured; }, get cats() { return snapN; }, get hi() { return catsHi ? catsHi.count : 0; }, get lo() { return catsLo ? catsLo.count : 0; }, get rate() { return catsPerSec; }, get sps() { return stepsPerSec; }, get ticks() { return totalSteps; }, get waterY() { return waterY; }, perf, get bucketRot() { return bucketRot; }, get device() { return deviceName; }, get token() { return token; }, kindInfo, get camera() { return camera; }, get scene() { return scene; }, hideWater() { if (aq) aq.hideWater(); }, get dims() { return { hx: M.hx, hz: M.hz, H: M.H, bx: M.bx, zNear: M.zNear, zFar: M.zFar, width: M.hx * 2, depth: (M.zNear ?? 0) - (M.zFar ?? 0), surface: oceanSurface(M.H), bucketY: bucketYOf(M.H), openY: bucketYOf(M.H) + OPEN_Y, hi: M.hi }; }, poseOf: catPose, poses: POSES, posePreview, get fps() { return fpsTrue; }, get fpsSmooth() { return pace.fpsSmooth; }, get fpsMin() { return pace.fpsMin; }, get rafN() { return rafN; }, get rendN() { return rendN; }, get interval() { return pace.interval; }, get rateMax() { return pace.rateMax; }, get protecting() { return pace.protect; }, get paceLog() { return paceLog; }, get longTasks() { return longTasks; }, swimTypes: SWIM_TYPES.map((t) => t.name), swimTypeOf, get catPose() { return snapPending; }, get falling() { return fallingNow; }, get liveCap() { return pace.liveCap; }, get resScale() { return resScale; }, get pixelRatio() { return lastPr; }, poke(m) { postW(m); }, capturePng() { flushInstances(); renderFrame(performance.now()); return renderer.domElement.toDataURL("image/png"); }, captureJpeg(maxW=1280,q=0.9) { flushInstances(); renderFrame(performance.now()); const src=renderer.domElement; const w=Math.min(maxW,src.width), h=Math.round(w*src.height/src.width); const c=document.createElement("canvas"); c.width=w; c.height=h; c.getContext("2d").drawImage(src,0,0,w,h); return c.toDataURL("image/jpeg",q); }, pickCat, callCatAt, get shows() { return [...showMap.entries()]; }, get pickN() { return pickN; }, get bucketX() { return bucketX; },
   get calledPoses() {
     const out = [];
     for (const [cid, sh] of showMap) {

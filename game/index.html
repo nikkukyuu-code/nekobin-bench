@@ -101,6 +101,7 @@
       </div>
       <p class="lead">60秒で何匹注げるか！ 猫出しから落ちたねこは水に入り、魚みたいに泳ぎ続けます。全<b>3000種類</b>／図鑑 <b id="dex-title">0/3000種</b></p>
       <p class="fps-rule" id="fps-rule">20fpsを切らない範囲で、できるだけ速く注ぎます（最速：PC 約300匹/秒、モバイル 約75匹/秒）</p>
+      <p class="boost-rule" id="boost-rule">🔥 ブースト：残り20秒で30fps以上なら、5秒ごとに注ぐ猫が倍に！（最大×16）</p>
       <div class="modes">
         <button type="button" class="mode-card" id="card-pc"><span class="mc-ico">💻</span><b>PC版</b><small>超ミニねこ</small><span class="mc-best">ベスト <b id="best-pc">0匹</b></span><small class="rank-lock" id="lock-pc" hidden>この端末では登録されません</small></button>
         <button type="button" class="mode-card" id="card-mobile"><span class="mc-ico">📱</span><b>モバイル版</b><small>ミニねこ・スマホ最適化</small><span class="mc-best">ベスト <b id="best-mobile">0匹</b></span><small class="rank-lock" id="lock-mobile" hidden>この端末では登録されません</small></button>
@@ -148,6 +149,13 @@
     <div id="kind-toast" class="kind-toast"></div>
     <div id="touch-hint" class="touch-hint" aria-hidden="true">猫をタッチしてみてね！</div>
     <div id="banners"></div>
+    <div id="boost-layer" aria-hidden="true">
+      <div id="bst-edge"></div>
+      <div id="bst-flash"></div>
+      <div id="bst-chip" hidden><span class="bst-chip-l">🔥 ブースト</span> <b id="bst-chip-mult">×2</b></div>
+      <div id="bst-note"></div>
+      <div id="bst-stack"></div>
+    </div>
     <div class="hud-bottom">
       <button type="button" id="btn-back" class="pill back-play" hidden>◀ 戻る</button>
       <button type="button" id="btn-auto" class="pill">自動注ぎ ON</button>
@@ -167,6 +175,7 @@
           <dt>最低FPS</dt><dd id="r-fps-min">0</dd>
           <dt>端末</dt><dd id="r-device">-</dd>
         </dl>
+        <p class="r-boost" id="r-boost"></p>
         <p class="r-fps-note" id="r-fps-note">画面が20fpsを切らない範囲で、一匹ずつ注いだ数です</p>
         <p class="r-rank" id="r-rank"></p>
         <button type="button" id="btn-again" class="big-btn">もう一度</button>
@@ -195,6 +204,17 @@
       <ol class="rk-list" id="rk-list"></ol>
     </div>
   </section>
+
+  <div id="notice-boost" class="notice-ov" hidden role="dialog" aria-modal="true" aria-labelledby="nb-title">
+    <div class="notice-card">
+      <div class="nb-badge">お知らせ</div>
+      <div class="nb-ico" aria-hidden="true">🔥🐱</div>
+      <h2 id="nb-title"><span class="nb-new">🆕</span> ブースト機能を追加しました！</h2>
+      <p class="nb-body">残り20秒で30fps以上なら、5秒ごとに注ぐ猫が倍に！</p>
+      <p class="nb-sub">×2 → ×4 → ×8 → ×16　30fps未満になると、それ以上は増えません</p>
+      <button type="button" id="btn-notice-close" class="big-btn">とじる</button>
+    </div>
+  </div>
 
   <script type="module" src="js/main.js?v=20261207221607"></script>
 
