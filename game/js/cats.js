@@ -399,6 +399,11 @@ void main(){
       if (headish) { vec3 q = p - hp; q.yz = rot(0.85) * q.yz; p = hp + q; p.z += 0.16; p.y -= 0.08; }
       if (front) { p.x *= 0.28; p.z += 0.32; p.y += 0.16; }
       if (back) p.y += 0.08;
+    } else if (pose == 30) { // 敬礼（右手をおでこへ）
+      if (front && p.x > 0.0) { p.y += 1.2; p.x -= 0.36; p.z += 0.4; }
+      if (headish) { vec3 q = p - hp; q.yz = rot(-0.1) * q.yz; p = hp + q; }
+    } else if (pose == 31) { // りょうて上げ（まねき用）
+      if (front) { p.y += 1.28; p.x += sign(p.x) * 0.34; p.z += 0.12; }
     }
   }
   // motions (newest cats only; older cats deep in the jar stay still → LOD)
@@ -453,6 +458,9 @@ void main(){
     if (m == 27) { float h = max(0.0, sin(t * 6.0)); p.y += h * h * 0.3; p.y *= 1.0 - (1.0 - h) * 0.08; }
     if (m == 28) { if (tail) { vec3 q = p - tp; q.xy = rot(sin(t * 7.0) * 0.5) * q.xy; p = tp + q; } if (ears) p.y += sin(t * 9.0) * 0.04; }
     if (m == 29) { float b = pow(max(0.0, sin(t * 7.0)), 8.0); p *= 1.0 + b * 0.1; }
+    if (m == 50 && paws && p.z > 0.0) { float ph = p.x > 0.0 ? 0.0 : 3.1416; p.x += cos(t * 9.0 + ph) * 0.13; p.y += sin(t * 9.0 + ph) * 0.07; } // りょうてまねき
+    if (m == 51 && headish) { float s = pow(0.5 + 0.5 * sin(t * 3.4), 2.0); vec3 q = p - hp; q.xy *= 1.0 + 0.15 * s; q.z *= 1.0 + 0.06 * s; p = hp + q; } // ほっぺぷくー
+    if (m == 53 && ears && p.x > 0.0) { float a = pow(max(0.0, sin(t * 7.0)), 4.0) * 0.85; vec3 b = vec3(sign(p.x) * 0.36, 0.64, 0.0); vec3 q = p - b; q.xy = rot(-a) * q.xy; p = b + q; } // かたみみピクッ
     if (m == 0) { float s = sin(t * 2.0) * 0.03; p.y *= 1.0 + s; p.xz *= 1.0 - s * 0.5; }
     // --- swim motions (30+) ---
     if (m == 30) { if (paws) { p.y += sin(t * 16.0 + sign(p.x) * 1.6) * 0.16; p.z += cos(t * 16.0 + p.x) * 0.08; } p.y += sin(t * 8.0) * 0.04; } // 犬かき

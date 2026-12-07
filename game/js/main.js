@@ -6,6 +6,7 @@ import { createQuality, parseForcedTier, TIERS } from './quality.js?v=2026120721
 import { createPost } from './post.js?v=20261207211353';
 import { BUILD_TIME } from './version.js?v=20261207211353';
 import { DESIGN_N } from './designs.js?v=20261207211353';
+import { pickShowPose, pruneShowPoses, showPoseName, uiLang, evalShowPose, composeShow, showPoseDef, dbg as poseDbg, SHOW_POSE_N } from './showposes.js?v=20261207211353';
 import { kindInfo, makeFaceAtlas, makeCatGeometry, makeCatMaterial, FACES, MOTIONS, POSES, catPose } from './cats.js?v=20261207211353';
 import * as fx from './fx.js?v=20261207211353';
 import { detectDevice, detectDeviceSync, parseDeviceLine, isMobileLike, deviceClass, canRankMode, RANK_LOCK_MSG } from './device.js?v=20261207211353';
@@ -470,6 +471,44 @@ function consumeSnap() {
   writeShowOverlay(n, pose, idOf, r, cx, cy, cz, isOverlay);
   postW({ t: 'buf', pose }, [pose.buffer]);
 }
+/* ---------- 最接近のかわいいポーズ30種（showposes.js）。回転・ジャンプなどは毎フレーム、描画行列に後がけする ---------- */
+const showBase = new Float32Array(SHOW_CAP * 16), showSlotId = new Int32Array(SHOW_CAP);
+const showStart = new Map(); // 猫ID → { t0, pops }
+function animateShowPoses(now) {
+  if (!catsShow || !attrShow || catsShow.count < 1 || posePreviewIdx >= 0) return;
+  const cnt = catsShow.count, arr = catsShow.instanceMatrix.array;
+  const active = new Set();
+  for (let s = 0; s < cnt; s++) {
+    const id = showSlotId[s], sh = showMap.get(id);
+    if (poseDbg.solo && sh && sh.ph === 2 && s === 0) { // 一覧画像の撮影用：位置を固定（ふわふわ上下しない）
+      if (!poseDbg.pinT) poseDbg.pinT = [showBase[12], showBase[13], showBase[14]];
+      showBase[12] = poseDbg.pinT[0]; showBase[13] = poseDbg.pinT[1]; showBase[14] = poseDbg.pinT[2];
+    }
+    arr.set(showBase.subarray(s * 16, s * 16 + 16), s * 16);
+    if (!sh || sh.ph !== 2) { showStart.delete(id); continue; }
+    active.add(id);
+    let st = showStart.get(id);
+    if (!st) { st = { t0: now, pops: 0 }; showStart.set(id, st); }
+    const idx = pickShowPose(id, false);
+    const u = poseDbg.u >= 0 ? poseDbg.u : (now - st.t0) / 1000;
+    const o = evalShowPose(idx, u, id);
+    composeShow(arr, s * 16, showBase, s * 16, o);
+    attrShow.params.setY(s, o.face === 0 || showPoseDef(idx).blink ? blinkFace(o.face) : o.face);
+    attrShow.params.setZ(s, o.motion);
+    attrShow.des.setW(s, o.pose);
+    const def = showPoseDef(idx);
+    while (st.pops < def.pops.length && u >= def.pops[st.pops][0]) {
+      const g = def.pops[st.pops][1]; st.pops++;
+      pickV.set(arr[s * 16 + 12], arr[s * 16 + 13] + 0.5 * Math.hypot(arr[s * 16], arr[s * 16 + 1], arr[s * 16 + 2]), arr[s * 16 + 14]).project(camera);
+      if (Number.isFinite(pickV.x + pickV.y) && pickV.z < 1) fx.popTap((pickV.x * 0.5 + 0.5) * innerWidth + (st.pops % 2 ? -18 : 18), (-pickV.y * 0.5 + 0.5) * innerHeight, g);
+    }
+  }
+  for (const id of showStart.keys()) if (!active.has(id)) showStart.delete(id);
+  pruneShowPoses(active);
+  catsShow.instanceMatrix.clearUpdateRanges(); catsShow.instanceMatrix.addUpdateRange(0, cnt * 16); catsShow.instanceMatrix.needsUpdate = true;
+  showLookDirty = true;
+  if (poseDbg.solo) { if (catsHi) catsHi.count = 0; if (catsLo) catsLo.count = 0; } // 一覧画像の撮影用（通常は使わない）
+}
 function writeShowOverlay(n, pose, idOf, r, cx, cy, cz, isOverlay) {
   if (!catsShow || !attrShow) return;
   const arr = catsShow.instanceMatrix.array, wig = attrShow.wig;
@@ -483,6 +522,7 @@ function writeShowOverlay(n, pose, idOf, r, cx, cy, cz, isOverlay) {
     const len = Math.hypot(lx, ly, lz) || 1;
     const pull = sh.ph === 2 ? 0.2 : 0.1;
     writeMatrixAt(arr, s, pose, p, sc, ox + lx / len * pull, oy + ly / len * pull, oz + lz / len * pull);
+    showBase.set(arr.subarray(s * 16, s * 16 + 16), s * 16); showSlotId[s] = id;
     writeWig(wig, s, pose, p);
     if (sh.ph === 2) writeShowLook(attrShow, s, id, sh.kind);
     else writeApproachLook(attrShow, s, id, sh.kind);
@@ -504,6 +544,7 @@ function flushLook(attrs, a, b) {
 /** 描画直前に1回だけ GPU へ送る */
 function flushInstances() {
   consumeSnap();
+  animateShowPoses(performance.now());
   if (snapDirty && catsHi) {
     snapDirty = false;
     flushOne(catsHi, attrHi, catsHi.count);
@@ -584,22 +625,29 @@ function callCatAt(cx, cy, generous) {
   fx.unlockAudio();
   fx.popTap(cx, cy);
   fx.meow();
-  tapLabel(cx, cy, id);
+  tapLabel(cx, cy, id, pickShowPose(id, true));
   onCatCalled();
   return id;
 }
 let tapLabelEl = null, tapLabelT = 0;
 /** 呼んだねこのデザイン名（No.＋柄）を指先にちいさく出す */
-function tapLabel(cx, cy, id) {
+function tapLabel(cx, cy, id, poseIdx) {
   try {
     const k = kindInfo(catKind(id));
     if (!tapLabelEl) { tapLabelEl = document.createElement('div'); tapLabelEl.className = 'tap-label'; document.body.appendChild(tapLabelEl); }
     const el = tapLabelEl;
     el.textContent = `No.${k.no} ${k.label}`;
+    if (poseIdx >= 0) { // 2行目: これからとるポーズ名（翻訳済みなので i18n ランタイムの対象外）
+      const sp = document.createElement('span');
+      sp.setAttribute('data-nk-noi18n', ''); sp.setAttribute('translate', 'no'); sp.className = 'tap-pose';
+      sp.style.cssText = 'display:block;font-size:11px;font-weight:800;color:#ffe3ef;margin-top:1px;overflow:hidden;text-overflow:ellipsis';
+      sp.textContent = '♪ ' + showPoseName(poseIdx, uiLang());
+      el.appendChild(sp);
+    }
     const w = Math.min(window.innerWidth - 12, 220);
     el.style.left = Math.max(6, Math.min(window.innerWidth - w - 6, cx - w / 2)) + 'px';
     el.style.width = w + 'px';
-    el.style.top = Math.max(8, cy - 46) + 'px';
+    el.style.top = Math.max(8, cy - (poseIdx >= 0 ? 60 : 46)) + 'px';
     el.classList.remove('show'); void el.offsetWidth; el.classList.add('show');
     clearTimeout(tapLabelT); tapLabelT = setTimeout(() => el.classList.remove('show'), 1500);
   } catch (_) {}
@@ -1051,6 +1099,8 @@ window.__nb = { get state() { return state; }, get deviceClass() { return device
   },
   callId(id) { id = id | 0; if (!id) return 0; postW({ t: 'call', id }); fx.unlockAudio(); fx.meow(); return id; },
   holdCalls(sec) { postW({ t: 'holdCall', sec }); },
+  poseDbg, showPoseCount: SHOW_POSE_N,
+  get cam() { return { pm: Array.from(camera.projectionMatrix.elements), vm: Array.from(camera.matrixWorldInverse.elements), pos: camera.position.toArray(), fov: camera.fov, w: innerWidth, h: innerHeight, sm: catsShow ? Array.from(catsShow.instanceMatrix.array.subarray(0, 16)) : null, base: Array.from(showBase.subarray(0, 16)), cnt: catsShow ? catsShow.count : -1 }; },
   showHint(on = true) { if (on) { hintOn = false; touchHint(true); hintHideAt = performance.now() + 20000; hintNextAt = 0; } else { touchHint(false); hintHideAt = 0; hintNextAt = 0; } },
   get hintOn() { return hintOn; },
   callNearest() {

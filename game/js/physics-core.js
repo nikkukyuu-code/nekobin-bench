@@ -393,7 +393,7 @@ export function createSim(opt) {
           dy += (yShow - y) * 0.22;
           sDes = facing ? Math.max(sDes, 2.4 + Math.min(3.0, Math.max(0, frontZ - z) * 0.11)) : 0.42;
           turnMax = Math.max(turnMax, 4.6);
-          if (!air[k] && z >= frontZ - 0.45 && Math.abs(x - xShow) < 1.15 && facing) { callPh[k] = 2; callT[k] = callHold > 0 ? callHold : (2.4 + sed[k] * 1.4); }
+          if (!air[k] && z >= frontZ - 0.45 && Math.abs(x - xShow) < 1.15 && facing) { callPh[k] = 2; callT[k] = callHold > 0 ? callHold : (2.8 + sed[k] * 1.2); }
         } else if (callPh[k] === 2) {
           dz += (frontZ - z) * 0.85; dx += (xShow - x) * 0.22;
           dy += (yShow - y) * 0.18;
