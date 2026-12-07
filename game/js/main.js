@@ -1,16 +1,16 @@
 // 猫ベンチ — 3D ねこ注ぎベンチマーク (three.js 描画 + 猫出しからの落下と水中の泳ぎを Web Worker で計算)
 import * as THREE from './vendor/three.module.min.js';
-import { catKind, catFace, catMotion, catPhase, catScale, OPEN_R, OPEN_Y, SKY_PAD, bucketYOf, worldDims, oceanSurface, SWIM_TYPES, swimTypeOf } from './physics-core.js?v=20261207193429';
-import { buildUnderwater, U as WU } from './underwater.js?v=20261207193429';
-import { createQuality, parseForcedTier, TIERS } from './quality.js?v=20261207193429';
-import { createPost } from './post.js?v=20261207193429';
-import { BUILD_TIME } from './version.js?v=20261207193429';
-import { DESIGN_N } from './designs.js?v=20261207193429';
-import { kindInfo, makeFaceAtlas, makeCatGeometry, makeCatMaterial, FACES, MOTIONS, POSES, catPose } from './cats.js?v=20261207193429';
-import * as fx from './fx.js?v=20261207193429';
-import { detectDevice, isMobileLike, deviceClass, canRankMode, RANK_LOCK_MSG } from './device.js?v=20261207193429';
-import * as rank from './rank.js?v=20261207193429';
-import { createPace, PACE_TARGET, PACE_FLOOR, rateMaxOf } from './pace.js?v=20261207193429';
+import { catKind, catFace, catMotion, catPhase, catScale, OPEN_R, OPEN_Y, SKY_PAD, bucketYOf, worldDims, oceanSurface, SWIM_TYPES, swimTypeOf } from './physics-core.js?v=20261207211353';
+import { buildUnderwater, U as WU } from './underwater.js?v=20261207211353';
+import { createQuality, parseForcedTier, TIERS } from './quality.js?v=20261207211353';
+import { createPost } from './post.js?v=20261207211353';
+import { BUILD_TIME } from './version.js?v=20261207211353';
+import { DESIGN_N } from './designs.js?v=20261207211353';
+import { kindInfo, makeFaceAtlas, makeCatGeometry, makeCatMaterial, FACES, MOTIONS, POSES, catPose } from './cats.js?v=20261207211353';
+import * as fx from './fx.js?v=20261207211353';
+import { detectDevice, detectDeviceSync, parseDeviceLine, isMobileLike, deviceClass, canRankMode, RANK_LOCK_MSG } from './device.js?v=20261207211353';
+import * as rank from './rank.js?v=20261207211353';
+import { createPace, PACE_TARGET, PACE_FLOOR, rateMaxOf } from './pace.js?v=20261207211353';
 
 const $ = (id) => document.getElementById(id);
 const RUN_SEC = 60;
@@ -252,10 +252,19 @@ const pace = createPace();
 let paceHold = null;
 let physStepMs = 1, lastPaceSent = 0, lastPaceLog = 0, paceLog = [];
 let fpsSamples = 0, fpsSum = 0, deviceName = '判定中…', lastTick = 0, newKindToast = 0;
-detectDevice().then((d) => { deviceName = d; $('device-name').textContent = d; });
+function setDeviceName(d) {
+  if (!d) return;
+  deviceName = d;
+  const a = $('device-name'); if (a) a.textContent = d;
+  const b = $('rk-device'); if (b) b.textContent = d;
+  const c = $('r-device');
+  if (c && (!c.dataset.locked || c.textContent === '判定中…' || c.textContent === '-')) c.textContent = d;
+}
+try { setDeviceName(detectDeviceSync()); } catch (_) {}
+detectDevice().then(setDeviceName);
 
 /* ---------- physics worker ---------- */
-const worker = new Worker(new URL('./physics-worker.js?v=20261207193429', import.meta.url), { type: 'module' });
+const worker = new Worker(new URL('./physics-worker.js?v=20261207211353', import.meta.url), { type: 'module' });
 let physReady = false, physVersion = '';
 function postW(m, tr) { worker.postMessage(m, tr || []); }
 worker.onerror = (e) => { console.error('physics worker error', e.message || e); };
@@ -797,7 +806,7 @@ async function finishRun() {
   setBest(curMode, score);
   fx.whistle(); popBanner('しゅうりょう！', 'end', 1400);
   $('r-score').textContent = score;
-  $('r-kinds').textContent = `${kinds}種（図鑑 ${dexCount}/${DESIGN_N}）`; $('r-fps').textContent = avgFps + ' FPS'; $('r-device').textContent = deviceName;
+  $('r-kinds').textContent = `${kinds}種（図鑑 ${dexCount}/${DESIGN_N}）`; $('r-fps').textContent = avgFps + ' FPS'; $('r-device').textContent = deviceName; $('r-device').dataset.locked = '1';
   if ($('r-fps-min')) $('r-fps-min').textContent = minFps + ' FPS';
   if ($('r-fps-note')) $('r-fps-note').textContent = curMode === 'pc' ? '画面が20fpsを切らない範囲で、一匹ずつ注いだ数です（最速は約300匹/秒＝約3ミリ秒に1匹）' : '画面が20fpsを切らない範囲で、一匹ずつ注いだ数です（最速は約75匹/秒＝約13ミリ秒に1匹）';
   $('r-mode').textContent = M.label; $('r-best').textContent = Math.max(score, prevBest) + '匹';
@@ -930,6 +939,27 @@ function loop() {
 let rk = { mode: 'mobile', period: 'alltime' };
 function setRkMsg(t, kind) { const el = $('rk-nick-msg'); el.textContent = t || ''; el.className = 'rk-nick-msg' + (kind ? ' ' + kind : ''); }
 let rkSeq = 0;
+
+function formatRankAt(ms) {
+  if (!ms) return '';
+  try {
+    return new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Tokyo', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(ms)).replace('T', ' ');
+  } catch (_) { return ''; }
+}
+function deviceDetailHtml(row) {
+  const p = parseDeviceLine(row.device || '');
+  const modeLabel = rk.mode === 'pc' ? 'PC版' : 'モバイル版';
+  const lines = [];
+  if (p.os) lines.push(['OS', p.os]);
+  if (p.browser) lines.push(['ブラウザ', p.browser]);
+  if (p.gpu) lines.push(['GPU', p.gpu]);
+  lines.push(['モード', modeLabel]);
+  const when = formatRankAt(row.at);
+  if (when) lines.push(['日時', when]);
+  if (row.fps) lines.push(['平均FPS', String(row.fps)]);
+  if (row.kinds != null && row.kinds !== '') lines.push(['種類', row.kinds + '種']);
+  return `<div class="rk-detail">${lines.map(([k, v]) => `<div><span class="k">${esc(k)}</span><span class="v">${esc(v)}</span></div>`).join('')}</div>`;
+}
 async function renderRanking() {
   const seq = ++rkSeq;
   document.querySelectorAll('.rk-mode').forEach((b) => b.classList.toggle('active', b.dataset.mode === rk.mode));
@@ -943,7 +973,19 @@ async function renderRanking() {
   for (const row of r.top) {
     const li = document.createElement('li'); li.className = 'rk-row' + (row.id === me.id ? ' me' : '') + (row.rank <= 3 ? ' top' + row.rank : '');
     const medal = row.rank <= 3 ? ['🥇', '🥈', '🥉'][row.rank - 1] : '';
-    li.innerHTML = `<span class="rk-no">${medal ? `<span class="rk-medal" aria-hidden="true">${medal}</span>` : ''}<span class="rk-place">${row.rank}位</span></span><span class="rk-who"><b>${esc(row.id === me.id ? me.nickname : row.nickname)}</b><small>📱 ${esc(row.device)}</small></span><span class="rk-score">${row.score}<small>匹</small></span>`;
+    const ico = rk.mode === 'pc' ? '💻' : '📱';
+    const det = deviceDetailHtml(row);
+    li.setAttribute('role', 'button');
+    li.tabIndex = 0;
+    li.setAttribute('aria-expanded', 'false');
+    li.innerHTML = `<span class="rk-no">${medal ? `<span class="rk-medal" aria-hidden="true">${medal}</span>` : ''}<span class="rk-place">${row.rank}位</span></span><span class="rk-who"><b>${esc(row.id === me.id ? me.nickname : row.nickname)}</b><small>${ico} ${esc(row.device || '')}</small></span><span class="rk-score">${row.score}<small>匹</small></span>${det}`;
+    const toggle = () => {
+      const on = !li.classList.contains('open');
+      li.classList.toggle('open', on);
+      li.setAttribute('aria-expanded', on ? 'true' : 'false');
+    };
+    li.addEventListener('click', toggle);
+    li.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(); } });
     list.appendChild(li);
   }
   $('rk-me').textContent = r.me ? `あなた: ${r.me.rank}位 / ${r.total}人（${r.me.score}匹）` : `${r.total}人が参加中`;

@@ -11,18 +11,33 @@ function gpuName() {
   } catch (_) { return ''; }
 }
 export function cleanGpu(r) {
-  let s = r;
-  const m = s.match(/^ANGLE \((.*)\)$/);
+  let s = String(r || '').replace(/\s+/g, ' ').trim();
+  const m = s.match(/^ANGLE\s*\((.*)\)\s*$/s);
   if (m) {
-    const parts = m[1].split(',').map((x) => x.trim());
-    s = parts[1] || parts[0];
+    const parts = [];
+    let buf = '', depth = 0;
+    for (const ch of m[1]) {
+      if (ch === '(') depth++;
+      else if (ch === ')') depth = Math.max(0, depth - 1);
+      if (ch === ',' && depth === 0) { parts.push(buf.trim()); buf = ''; }
+      else buf += ch;
+    }
+    if (buf.trim()) parts.push(buf.trim());
+    s = parts[1] || parts[0] || m[1];
     s = s.replace(/^ANGLE Metal Renderer:\s*/i, '');
-    const vk = s.match(/^(?:Vulkan|OpenGL ES|OpenGL)\s*[\d.]*\s*\((.*)\)$/i); if (vk) s = vk[1];
+    const vk = s.match(/^(?:Vulkan|OpenGL ES|OpenGL|D3D11|Direct3D)\s*[\d.]*\s*\((.*)\)$/i);
+    if (vk) s = vk[1];
   }
-  s = s.replace(/\(0x[0-9a-f]+\)/ig, '').replace(/Direct3D.*$/i, '').replace(/vs_\d_\d.*$/i, '').replace(/\s(OpenGL|Vulkan)\b.*$/i, '')
-    .replace(/\(TM\)|\(R\)|®|™/g, '').replace(/^(Google )?SwiftShader.*$/i, 'SwiftShader').replace(/\s+/g, ' ').trim();
+  s = s.replace(/\(0x[0-9a-f]+\)/ig, '');
+  s = s.replace(/Direct3D[\w\s]*$/i, '');
+  s = s.replace(/\bvs_\d_\d\b/ig, '').replace(/\bps_\d_\d\b/ig, '');
+  s = s.replace(/,\s*D3D11\b.*$/i, '');
+  s = s.replace(/\s(?:OpenGL ES|OpenGL|Vulkan)\s*[\d.]*\b.*$/i, '');
+  s = s.replace(/\((?:TM|R|C)\)|®|™|©/g, '');
+  s = s.replace(/^(Google )?SwiftShader.*$/i, 'SwiftShader');
+  s = s.replace(/[\s,;\/]+$/g, '').replace(/\s+/g, ' ').trim();
   if (/^Apple GPU$/i.test(s)) s = 'Apple GPU';
-  return s.slice(0, 32);
+  return s.slice(0, 80);
 }
 const IPHONES = [
   [440, 956, 'iPhone 16 Pro Max'], [402, 874, 'iPhone 16 Pro'], [430, 932, 'iPhone 15/16 Plus・Pro Max系'], [393, 852, 'iPhone 14 Pro/15/16系'],
@@ -34,38 +49,98 @@ function iphoneModel() {
   const hit = IPHONES.find(([a, b]) => a === w && b === h);
   return hit ? hit[2] : 'iPhone';
 }
-export async function detectDevice() {
+const DEVICE_MAX = 160;
+const BROWSER_RE = /^(Chrome|Safari|Firefox|Edge|Opera|Samsung Internet|Brave|Vivaldi|Arc|Chromium|UC Browser|Silk)(\s+\d+)?$/i;
+
+export function browserLabel() {
   const ua = navigator.userAgent || '';
-  const gpu = gpuName();
-  let model = '', os = '', pv = '';
-  try {
-    const d = navigator.userAgentData;
-    if (d && d.getHighEntropyValues) {
-      const v = await d.getHighEntropyValues(['model', 'platform', 'platformVersion']);
-      model = (v.model || '').trim(); os = v.platform || ''; pv = v.platformVersion || '';
-    }
-  } catch (_) {}
-  let name = '';
+  const rules = [
+    [/Edg(?:e|A|iOS)?\/(\d+)/, 'Edge'],
+    [/OPR\/(\d+)/, 'Opera'],
+    [/SamsungBrowser\/(\d+)/, 'Samsung Internet'],
+    [/FxiOS\/(\d+)/, 'Firefox'],
+    [/CriOS\/(\d+)/, 'Chrome'],
+    [/Firefox\/(\d+)/, 'Firefox'],
+    [/Chrome\/(\d+)/, 'Chrome'],
+    [/Version\/(\d+).*Safari/, 'Safari'],
+  ];
+  for (const [re, name] of rules) {
+    const m = ua.match(re);
+    if (m) return m[1] ? name + ' ' + m[1] : name;
+  }
+  return '';
+}
+
+function composeDevice(parts) {
+  return parts.filter(Boolean).join(' / ').replace(/\s+/g, ' ').trim().slice(0, DEVICE_MAX);
+}
+
+function detectFromHints(ua, gpu, model, os, pv, browser) {
+  let head = '';
   if (/iPhone/.test(ua)) {
     const iv = (ua.match(/OS (\d+)[_.](\d+)/) || []);
-    name = `${iphoneModel()} / iOS ${iv[1] ? iv[1] + '.' + iv[2] : ''}`.trim();
+    head = `${iphoneModel()} / iOS ${iv[1] ? iv[1] + '.' + iv[2] : ''}`.trim();
   } else if (/iPad/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1)) {
     const iv = (ua.match(/Version\/(\d+(?:\.\d+)?)/) || []);
-    name = `iPad${iv[1] ? ' / iPadOS ' + iv[1] : ''}`;
+    head = `iPad${iv[1] ? ' / iPadOS ' + iv[1] : ''}`;
   } else if (/Android/.test(ua) || os === 'Android') {
     if (!model) { const m = ua.match(/Android [\d.]+;\s*([^;)]+?)(?:\sBuild|[;)])/); if (m && m[1] !== 'K') model = m[1].trim(); }
     const av = pv ? pv.split('.')[0] : ((ua.match(/Android (\d+)/) || [])[1] || '');
-    name = `${model || 'Android端末'} / Android ${av}`.trim();
-    if (gpu && !model) name += ' / ' + gpu;
+    head = `${model || 'Android端末'} / Android ${av}`.trim();
   } else {
     let o = 'PC';
     if (os === 'Windows' || /Windows/.test(ua)) o = pv && parseInt(pv, 10) >= 13 ? 'Windows 11' : 'Windows';
     else if (os === 'macOS' || /Mac OS X/.test(ua)) o = 'Mac';
     else if (os === 'Chrome OS' || /CrOS/.test(ua)) o = 'ChromeOS';
     else if (/Linux/.test(ua)) o = 'Linux';
-    name = gpu ? `${o} / ${gpu}` : o;
+    head = o;
   }
-  return name.replace(/\s+/g, ' ').slice(0, 60);
+  return composeDevice([head, browser, gpu]);
+}
+
+export function detectDeviceSync() {
+  return detectFromHints(navigator.userAgent || '', gpuName(), '', '', '', browserLabel());
+}
+
+export async function detectDevice() {
+  const ua = navigator.userAgent || '';
+  const gpu = gpuName();
+  const browser = browserLabel();
+  let model = '', os = '', pv = '';
+  try {
+    const d = navigator.userAgentData;
+    if (d && d.getHighEntropyValues) {
+      const v = await Promise.race([
+        d.getHighEntropyValues(['model', 'platform', 'platformVersion']),
+        new Promise((res) => setTimeout(() => res(null), 800)),
+      ]);
+      if (v) { model = (v.model || '').trim(); os = v.platform || ''; pv = v.platformVersion || ''; }
+    }
+  } catch (_) {}
+  return detectFromHints(ua, gpu, model, os, pv, browser);
+}
+
+export function parseDeviceLine(s) {
+  const raw = String(s || '').replace(/\s+/g, ' ').trim();
+  const parts = raw.split(' / ').map((x) => x.trim()).filter(Boolean);
+  let os = '', browser = '', gpu = '';
+  const isOsVer = (p) => /^(iOS|iPadOS|Android|Windows|Mac|Linux|ChromeOS)\b/i.test(p);
+  const isGpu = (p) => /GPU|GeForce|Radeon|Iris|Arc\b|Adreno|Mali|SwiftShader|Apple|Intel|NVIDIA|AMD|Qualcomm|PowerVR|Xclipse|Immortalis|UHD|HD Graphics|ANGLE/i.test(p);
+  if (parts.length >= 3 && BROWSER_RE.test(parts[1])) {
+    os = parts[0] + (parts[2] && isOsVer(parts[2]) ? ' / ' + parts[2] : '');
+    browser = parts[1];
+    gpu = parts.slice(isOsVer(parts[2]) ? 3 : 2).join(' / ');
+  } else if (parts.length >= 2 && BROWSER_RE.test(parts[parts.length - 2]) && isGpu(parts[parts.length - 1])) {
+    browser = parts[parts.length - 2];
+    gpu = parts[parts.length - 1];
+    os = parts.slice(0, -2).join(' / ');
+  } else if (parts.length >= 2 && isGpu(parts[parts.length - 1])) {
+    gpu = parts[parts.length - 1];
+    os = parts.slice(0, -1).join(' / ');
+  } else {
+    os = raw;
+  }
+  return { raw, os, browser, gpu };
 }
 export const RANK_LOCK_MSG = 'この端末ではランキング登録されません（PCはPC版、スマホはモバイル版で登録できます）';
 

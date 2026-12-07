@@ -32,9 +32,42 @@ function cleanNick(s) {
   n = [...n].slice(0, 12).join('');
   return n || '名無し';
 }
+function cleanGpu(r) {
+  let s = String(r || '').replace(/\s+/g, ' ').trim();
+  const m = s.match(/^ANGLE\s*\((.*)\)\s*$/s);
+  if (m) {
+    const parts = [];
+    let buf = '', depth = 0;
+    for (const ch of m[1]) {
+      if (ch === '(') depth++;
+      else if (ch === ')') depth = Math.max(0, depth - 1);
+      if (ch === ',' && depth === 0) { parts.push(buf.trim()); buf = ''; }
+      else buf += ch;
+    }
+    if (buf.trim()) parts.push(buf.trim());
+    s = parts[1] || parts[0] || m[1];
+    s = s.replace(/^ANGLE Metal Renderer:\s*/i, '');
+    const vk = s.match(/^(?:Vulkan|OpenGL ES|OpenGL|D3D11|Direct3D)\s*[\d.]*\s*\((.*)\)$/i);
+    if (vk) s = vk[1];
+  }
+  s = s.replace(/\(0x[0-9a-f]+\)/ig, '');
+  s = s.replace(/Direct3D[\w\s]*$/i, '');
+  s = s.replace(/\bvs_\d_\d\b/ig, '').replace(/\bps_\d_\d\b/ig, '');
+  s = s.replace(/,\s*D3D11\b.*$/i, '');
+  s = s.replace(/\s(?:OpenGL ES|OpenGL|Vulkan)\s*[\d.]*\b.*$/i, '');
+  s = s.replace(/\((?:TM|R|C)\)|®|™|©/g, '');
+  s = s.replace(/^(Google )?SwiftShader.*$/i, 'SwiftShader');
+  s = s.replace(/[\s,;\/]+$/g, '').replace(/\s+/g, ' ').trim();
+  return s.slice(0, 80);
+}
 function cleanDevice(s) {
   let n = String(s == null ? '' : s).normalize('NFKC').replace(/[\u0000-\u001f\u007f<>&"'`\\]/g, '').replace(/\s+/g, ' ').trim();
-  return [...n].slice(0, 60).join('') || '不明な端末';
+  if (/^ANGLE\s*\(/i.test(n) || /Direct3D|vs_\d_\d|\(0x[0-9a-f]+\)/i.test(n)) {
+    const parts = n.split(' / ');
+    parts[parts.length - 1] = cleanGpu(parts[parts.length - 1]);
+    n = parts.filter(Boolean).join(' / ').replace(/\s+/g, ' ').trim();
+  }
+  return [...n].slice(0, 160).join('') || '不明な端末';
 }
 
 // Classify the request as 'mobile' | 'pc' | null.
