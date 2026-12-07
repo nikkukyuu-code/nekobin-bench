@@ -256,7 +256,7 @@ export function createSim(opt) {
         while (j > 0 && id[showIdx[j - 1]] > id[v]) { showIdx[j] = showIdx[j - 1]; j--; }
         showIdx[j] = v;
       }
-      const span = Math.min(1.75, 5.4 / Math.max(1, showN));
+      const span = Math.min(1.0, 2.0 / Math.max(1, showN - 1));
       for (let i = 0; i < showN; i++) {
         const k = showIdx[i], slot = i - (showN - 1) * 0.5;
         showTx[i] = slot * span;
