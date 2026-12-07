@@ -1,7 +1,7 @@
 // 猫ベンチ — 1000 kinds of cats, 48 facial expressions, 30 land + 18 swim motions, 30 cute static poses (vertex shader).
 // Everything is drawn by ONE InstancedMesh + ONE ShaderMaterial so thousands of cats stay cheap.
 import * as THREE from './vendor/three.module.min.js';
-import { NOISE_GLSL, WATERFOG_GLSL, CAUSTIC_GLSL } from './waterlib.js?v=20261207140223';
+import { NOISE_GLSL, WATERFOG_GLSL, CAUSTIC_GLSL } from './waterlib.js?v=20261207144234';
 
 export const COLORS = [
   ['しろ', 0xf6f1ea], ['くろ', 0x2b2627], ['ちゃトラ', 0xe8963f], ['はいいろ', 0x9a9a9e], ['クリーム', 0xf2d6a2],
@@ -408,15 +408,21 @@ void main(){
   float on = float(gl_InstanceID) >= uAnimFrom ? 1.0 : 0.0;
   if (on > 0.5) {
     int m = int(aParams.z + 0.5);
-    // fish-like swimming: the body undulates sideways from head to tail (synced to speed), and bends into turns.
+    // carangiform: traveling wave, amplitude small at the head and rising toward the tail (≈ second-degree envelope).
+    // Turns add a C-shaped bend in the posterior body. Pectoral paws paddle when hovering or steering.
     {
-      float wt = smoothstep(0.7, -1.25, p.z);
-      float wave = sin(aWig.x - p.z * 2.3);
-      p.x += aWig.y * wave * (0.18 + 1.35 * wt * wt) + aWig.z * wt * wt * 1.2;
-      if (part > 2.5 && part < 3.5) p.x += aWig.y * 0.8 * sin(aWig.x - p.z * 2.3 - 0.9);
+      float wt = smoothstep(0.55, -1.15, p.z);
+      float wave = sin(aWig.x - p.z * 2.85);
+      p.x += aWig.y * wave * (0.06 + 1.55 * wt * wt) + aWig.z * wt * wt * 1.25;
+      if (part > 2.5 && part < 3.5) p.x += aWig.y * 0.85 * sin(aWig.x - p.z * 2.85 - 0.85);
+      if (part > 3.5 && part < 4.5 && p.z > 0.05) {
+        float padd = max(smoothstep(0.20, 0.06, aWig.y), smoothstep(0.04, 0.14, abs(aWig.z)));
+        p.y += sin(aWig.x * 1.2 + sign(p.x) * 1.35) * 0.07 * padd;
+        p.z += cos(aWig.x * 1.2 + sign(p.x)) * 0.035 * padd;
+      }
     }
     // swim motions that would spin or flip the body are ignored; limb / tail / face motions stay (the swim style comes from the sim)
-    if (m >= 30 && !(m == 30 || m == 33 || m == 34 || m == 36 || m == 37 || m == 38 || m == 43 || m == 44)) m = 100;
+    if (m >= 30 && m < 48 && !(m == 30 || m == 33 || m == 34 || m == 36 || m == 37 || m == 38 || m == 43 || m == 44)) m = 100;
     float t = uTime + aShape.w * 6.2831;
     bool headish = (part > 0.5 && part < 2.5) || (part > 4.5 && part < 5.5) || part > 7.5;
     bool tail = part > 2.5 && part < 3.5, ears = part > 1.5 && part < 2.5, paws = part > 3.5 && part < 4.5;
@@ -470,6 +476,30 @@ void main(){
     if (m == 45) { p.xz = rot(t * 2.4) * p.xz; n.xz = rot(t * 2.4) * n.xz; p.y += sin(t * 2.4) * 0.1; } // らせん
     if (m == 46) { float d = pow(max(0.0, sin(t * 5.0)), 4.0); p.z += d * 0.18; p.xz *= 1.0 - d * 0.08; } // ダッシュ
     if (m == 47) { p.xz = rot(sin(t * 3.5) * 0.7) * p.xz; n.xz = rot(sin(t * 3.5) * 0.7) * n.xz; if (tail) { vec3 q = p - tp; q.xy = rot(sin(t * 8.0) * 0.5) * q.xy; p = tp + q; } } // ターン
+    if (m == 48) {
+      // 挨拶泳ぎ：しっぽを立てて先をフック（友好のクエスチョンマーク）、耳を前へ、少し首かしげ
+      if (tail) {
+        vec3 q = p - tp;
+        float tt = clamp(length(q) / 0.95, 0.0, 1.0);
+        q.yz = rot(1.22 + sin(t * 2.2) * 0.08) * q.yz;
+        q.x += 0.10 + tt * 0.28 + sin(t * 3.0) * 0.04 * tt;
+        q.y += tt * 0.20;
+        p = tp + q;
+      }
+      if (ears) {
+        vec3 b = vec3(sign(p.x) * 0.36, 0.64, 0.0);
+        vec3 q = p - b;
+        q.yz = rot(-0.22) * q.yz;
+        q.xy = rot(sign(p.x) * sin(t * 7.0) * 0.12) * q.xy;
+        p = b + q;
+      }
+      if (headish) {
+        vec3 q = p - hp;
+        q.xy = rot(0.14 + sin(t * 1.3) * 0.08) * q.xy;
+        q.z += 0.03 + sin(t * 2.0) * 0.02; // かすかにスニフ
+        p = hp + q;
+      }
+    }
   }
   p *= 1.0 - hide;
   vec4 wp = modelMatrix * instanceMatrix * vec4(p, 1.0);

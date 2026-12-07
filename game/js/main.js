@@ -1,15 +1,15 @@
 // 猫ベンチ — 3D ねこ注ぎベンチマーク (three.js 描画 + 猫出しからの落下と水中の泳ぎを Web Worker で計算)
 import * as THREE from './vendor/three.module.min.js';
-import { catKind, catFace, catMotion, catPhase, catScale, OPEN_R, OPEN_Y, SKY_PAD, bucketYOf, worldDims, oceanSurface, SWIM_TYPES, swimTypeOf } from './physics-core.js?v=20261207140223';
-import { buildUnderwater, U as WU } from './underwater.js?v=20261207140223';
-import { createQuality, parseForcedTier, TIERS } from './quality.js?v=20261207140223';
-import { createPost } from './post.js?v=20261207140223';
-import { BUILD_TIME } from './version.js?v=20261207140223';
-import { kindInfo, makeFaceAtlas, makeCatGeometry, makeCatMaterial, FACES, MOTIONS, POSES, catPose } from './cats.js?v=20261207140223';
-import * as fx from './fx.js?v=20261207140223';
-import { detectDevice, isMobileLike, deviceClass, canRankMode, RANK_LOCK_MSG } from './device.js?v=20261207140223';
-import * as rank from './rank.js?v=20261207140223';
-import { createPace, PACE_TARGET, PACE_FLOOR, rateMaxOf } from './pace.js?v=20261207140223';
+import { catKind, catFace, catMotion, catPhase, catScale, OPEN_R, OPEN_Y, SKY_PAD, bucketYOf, worldDims, oceanSurface, SWIM_TYPES, swimTypeOf } from './physics-core.js?v=20261207144234';
+import { buildUnderwater, U as WU } from './underwater.js?v=20261207144234';
+import { createQuality, parseForcedTier, TIERS } from './quality.js?v=20261207144234';
+import { createPost } from './post.js?v=20261207144234';
+import { BUILD_TIME } from './version.js?v=20261207144234';
+import { kindInfo, makeFaceAtlas, makeCatGeometry, makeCatMaterial, FACES, MOTIONS, POSES, catPose } from './cats.js?v=20261207144234';
+import * as fx from './fx.js?v=20261207144234';
+import { detectDevice, isMobileLike, deviceClass, canRankMode, RANK_LOCK_MSG } from './device.js?v=20261207144234';
+import * as rank from './rank.js?v=20261207144234';
+import { createPace, PACE_TARGET, PACE_FLOOR, rateMaxOf } from './pace.js?v=20261207144234';
 
 const $ = (id) => document.getElementById(id);
 const RUN_SEC = 60;
@@ -46,7 +46,8 @@ $('ver').textContent = fmt.format(new Date(BUILD_TIME)).replace('T', ' ') + (Dat
 
 /* ---------- three.js ---------- */
 const canvas = $('c');
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, powerPreference: 'high-performance', stencil: false, depth: true, preserveDrawingBuffer: false, failIfMajorPerformanceCaveat: false });
+const shotMode = /(?:^|[?&])shot=/.test(location.search);
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, powerPreference: 'high-performance', stencil: false, depth: true, preserveDrawingBuffer: shotMode, failIfMajorPerformanceCaveat: false });
 renderer.setClearColor(0x87c6ef, 1);
 // 画質：トーンマップは ACES。影は動かない岩・サンゴだけが落とすので、地形を作ったときに1回だけ描く（毎フレームのコストなし）。
 renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.0;
@@ -222,7 +223,7 @@ let fpsSamples = 0, fpsSum = 0, deviceName = '判定中…', lastTick = 0, newKi
 detectDevice().then((d) => { deviceName = d; $('device-name').textContent = d; });
 
 /* ---------- physics worker ---------- */
-const worker = new Worker(new URL('./physics-worker.js?v=20261207140223', import.meta.url), { type: 'module' });
+const worker = new Worker(new URL('./physics-worker.js?v=20261207144234', import.meta.url), { type: 'module' });
 let physReady = false, physVersion = '';
 function postW(m, tr) { worker.postMessage(m, tr || []); }
 worker.onerror = (e) => { console.error('physics worker error', e.message || e); };
@@ -246,7 +247,9 @@ function writeLook(at, slot, id, swim) {
   _c.setHex(k.c3); at.col3.setXYZ(slot, _c.r, _c.g, _c.b);
   at.params.setXYZW(slot, k.pattern, catFace(id, swim), catMotion(id, swim), k.accMask);
   at.shape.setXYZW(slot, k.ear, k.tail, k.width, catPhase(id));
-  at.pose.setX(slot, catPose(id));
+  let pose = catPose(id);
+  if (swim && (pose === 3 || pose === 19)) pose = pose === 3 ? 4 : 14; // 泳ぎ中はあおむけ・ふんぞりを使わない
+  at.pose.setX(slot, pose);
 }
 
 function writeMatrix(arr, slot, pose, p, s) {
@@ -377,13 +380,18 @@ function consumeSnap() {
   lookHiDirty = false; lookLoDirty = false;
   const applyLook = (attrs, slot, id, slots, hiFlag) => {
     const sh = showMap.get(id);
-    const wasPose = showPrev.get(id)?.ph === 2;
+    const wasShow = (showPrev.get(id)?.ph || 0) >= 1;
     if (sh && sh.ph === 2) {
       writeShowLook(attrs, slot, id, sh.kind);
       if (slots) slots[slot] = id;
       return true;
     }
-    if (!slots || slots[slot] !== id || wasPose) {
+    if (sh && sh.ph === 1) {
+      writeApproachLook(attrs, slot, id, sh.kind);
+      if (slots) slots[slot] = id;
+      return true;
+    }
+    if (!slots || slots[slot] !== id || wasShow) {
       writeLook(attrs, slot, id, true);
       if (slots) slots[slot] = id;
       return true;
@@ -448,15 +456,29 @@ function pointerToX(e) {
 let dragging = false, ptrStart = null;
 let pickN = 0, pickPose = null, pickIds = null;
 let showMap = new Map(), showPrev = new Map();
-const SHOW_FACE = [8, 8, 7, 12, 6];      // ウインク, ウインク, キラキラ, うっとり, ハート目
-const SHOW_MOTION = [25, 4, 35, 31, 27]; // おいでおいで, くびかしげ, 水中スピン, あおむけ浮き, ぴょんぴょん
-const SHOW_POSE = [27, 9, 0, 3, 1];      // おすわりてふり, あごてのせ, おててあわせ, あおむけヘソ天, ばんざい
+// 愛情表現だけ・正立のみ（あおむけ・スピンは使わない）
+const SHOW_FACE = [8, 12, 7, 6, 0];      // ウインク, うっとり, キラキラ, ハート目, にっこり
+const SHOW_MOTION = [25, 4, 18, 3, 6];  // おいでおいで, くびかしげ, ふみふみ, みみピクッ, うなずき
+const SHOW_POSE = [27, 9, 4, 7, 8];      // おすわりてふり, あごてのせ, ハートしっぽ, のびー, おすわり
+const APPROACH_FACE = [0, 8, 7, 6, 0];
+function blinkFace(base) {
+  const u = (performance.now() / 1000 * 0.28 + base * 0.17) % 3.6;
+  // スローブリンク（猫の「キス」）：ほとんどの時間は開眼、たまにゆっくり閉じる
+  if (u > 3.12 && u < 3.48) return 1; // ねむねむ
+  return base;
+}
 function writeShowLook(at, slot, id, kind) {
   writeLook(at, slot, id, false);
   const k = kind | 0;
-  at.params.setY(slot, SHOW_FACE[k] ?? 8);
+  at.params.setY(slot, blinkFace(SHOW_FACE[k] ?? 8));
   at.params.setZ(slot, SHOW_MOTION[k] ?? 25);
   at.pose.setX(slot, SHOW_POSE[k] ?? 27);
+}
+function writeApproachLook(at, slot, id, kind) {
+  writeLook(at, slot, id, true);
+  const k = kind | 0;
+  at.params.setY(slot, blinkFace(APPROACH_FACE[k] ?? 0));
+  at.params.setZ(slot, 48); // 挨拶泳ぎ：しっぽを立ててフック、耳を前に、かすかに首かしげ
 }
 function screenOfCat(k) {
   if (!pickPose) return null;
@@ -846,12 +868,19 @@ buildWorld(curMode, true); refreshTitle(); show('screen-title');
   resize();
 })();
 requestAnimationFrame(loop);
-window.__nb = { get state() { return state; }, get deviceClass() { return deviceClass(); }, get canRank() { return canRankMode(curMode); }, get mode() { return curMode; }, get poured() { return poured; }, get cats() { return snapN; }, get hi() { return catsHi ? catsHi.count : 0; }, get lo() { return catsLo ? catsLo.count : 0; }, get rate() { return catsPerSec; }, get sps() { return stepsPerSec; }, get ticks() { return totalSteps; }, get waterY() { return waterY; }, perf, get bucketRot() { return bucketRot; }, get device() { return deviceName; }, get token() { return token; }, kindInfo, get camera() { return camera; }, get scene() { return scene; }, hideWater() { if (aq) aq.hideWater(); }, get dims() { return { hx: M.hx, hz: M.hz, H: M.H, bx: M.bx, zNear: M.zNear, zFar: M.zFar, width: M.hx * 2, depth: (M.zNear ?? 0) - (M.zFar ?? 0), surface: oceanSurface(M.H), bucketY: bucketYOf(M.H), openY: bucketYOf(M.H) + OPEN_Y, hi: M.hi }; }, poseOf: catPose, poses: POSES, posePreview, get fps() { return fpsTrue; }, get fpsSmooth() { return pace.fpsSmooth; }, get fpsMin() { return pace.fpsMin; }, get rafN() { return rafN; }, get rendN() { return rendN; }, get interval() { return pace.interval; }, get rateMax() { return pace.rateMax; }, get protecting() { return pace.protect; }, get paceLog() { return paceLog; }, get longTasks() { return longTasks; }, swimTypes: SWIM_TYPES.map((t) => t.name), swimTypeOf, get catPose() { return snapPending; }, get falling() { return fallingNow; }, get liveCap() { return pace.liveCap; }, get resScale() { return resScale; }, get pixelRatio() { return lastPr; }, poke(m) { postW(m); }, pickCat, callCatAt, get shows() { return [...showMap.entries()]; }, get pickN() { return pickN; }, get bucketX() { return bucketX; },
+window.__nb = { get state() { return state; }, get deviceClass() { return deviceClass(); }, get canRank() { return canRankMode(curMode); }, get mode() { return curMode; }, get poured() { return poured; }, get cats() { return snapN; }, get hi() { return catsHi ? catsHi.count : 0; }, get lo() { return catsLo ? catsLo.count : 0; }, get rate() { return catsPerSec; }, get sps() { return stepsPerSec; }, get ticks() { return totalSteps; }, get waterY() { return waterY; }, perf, get bucketRot() { return bucketRot; }, get device() { return deviceName; }, get token() { return token; }, kindInfo, get camera() { return camera; }, get scene() { return scene; }, hideWater() { if (aq) aq.hideWater(); }, get dims() { return { hx: M.hx, hz: M.hz, H: M.H, bx: M.bx, zNear: M.zNear, zFar: M.zFar, width: M.hx * 2, depth: (M.zNear ?? 0) - (M.zFar ?? 0), surface: oceanSurface(M.H), bucketY: bucketYOf(M.H), openY: bucketYOf(M.H) + OPEN_Y, hi: M.hi }; }, poseOf: catPose, poses: POSES, posePreview, get fps() { return fpsTrue; }, get fpsSmooth() { return pace.fpsSmooth; }, get fpsMin() { return pace.fpsMin; }, get rafN() { return rafN; }, get rendN() { return rendN; }, get interval() { return pace.interval; }, get rateMax() { return pace.rateMax; }, get protecting() { return pace.protect; }, get paceLog() { return paceLog; }, get longTasks() { return longTasks; }, swimTypes: SWIM_TYPES.map((t) => t.name), swimTypeOf, get catPose() { return snapPending; }, get falling() { return fallingNow; }, get liveCap() { return pace.liveCap; }, get resScale() { return resScale; }, get pixelRatio() { return lastPr; }, poke(m) { postW(m); }, capturePng() { flushInstances(); renderFrame(performance.now()); return renderer.domElement.toDataURL("image/png"); }, captureJpeg(maxW=1280,q=0.9) { flushInstances(); renderFrame(performance.now()); const src=renderer.domElement; const w=Math.min(maxW,src.width), h=Math.round(w*src.height/src.width); const c=document.createElement("canvas"); c.width=w; c.height=h; c.getContext("2d").drawImage(src,0,0,w,h); return c.toDataURL("image/jpeg",q); }, pickCat, callCatAt, get shows() { return [...showMap.entries()]; }, get pickN() { return pickN; }, get bucketX() { return bucketX; },
   get calledPoses() {
     const out = [];
     for (const [cid, sh] of showMap) {
       for (let k = 0; k < pickN; k++) if ((pickIds[k] | 0) === cid) {
-        out.push({ id: cid, ph: sh.ph, kind: sh.kind, x: +pickPose[k*10].toFixed(2), y: +pickPose[k*10+1].toFixed(2), z: +pickPose[k*10+2].toFixed(2) });
+        const qx = pickPose[k*10+3], qy = pickPose[k*10+4], qz = pickPose[k*10+5], qw = pickPose[k*10+6];
+        const x2 = qx+qx, y2 = qy+qy, z2 = qz+qz;
+        const xx = qx*x2, yy = qy*y2, zz = qz*z2, xy = qx*y2, xz = qx*z2, yz = qy*z2, wx = qw*x2, wy = qw*y2, wz = qw*z2;
+        const fwd = [xz+wy, yz-wx, 1-(xx+yy)];
+        const up = [xy-wz, 1-(xx+zz), yz+wx];
+        out.push({ id: cid, ph: sh.ph, kind: sh.kind, x: +pickPose[k*10].toFixed(2), y: +pickPose[k*10+1].toFixed(2), z: +pickPose[k*10+2].toFixed(2),
+          qx:+qx.toFixed(3), qy:+qy.toFixed(3), qz:+qz.toFixed(3), qw:+qw.toFixed(3),
+          fwd: fwd.map((v) => +v.toFixed(3)), up: up.map((v) => +v.toFixed(3)) });
         break;
       }
     }

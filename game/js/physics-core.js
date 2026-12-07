@@ -126,7 +126,7 @@ export function createSim(opt) {
     const p2 = new Float32Array(c * 10); if (old) p2.set(pose.subarray(0, n * 10)); pose = p2;
   };
   alloc(cap, false);
-  let schoolCap = 256, schoolN = 0, schoolSeq = 0, callN = 0;
+  let schoolCap = 256, schoolN = 0, schoolSeq = 0, callN = 0, callHold = 0;
   let camZ = 13.7, camY = 10.3, lookY = 8.0;
   let sCx = new Float32Array(schoolCap), sCy = new Float32Array(schoolCap), sCz = new Float32Array(schoolCap), sFx = new Float32Array(schoolCap), sFz = new Float32Array(schoolCap), sN = new Float32Array(schoolCap);
   let tCx = new Float32Array(schoolCap), tCy = new Float32Array(schoolCap), tCz = new Float32Array(schoolCap), tFx = new Float32Array(schoolCap), tFz = new Float32Array(schoolCap), tN = new Float32Array(schoolCap);
@@ -153,6 +153,7 @@ export function createSim(opt) {
     },
     holdCalls(sec) {
       sec = Math.max(0.5, Number(sec) || 8);
+      callHold = sec;
       for (let k = 0; k < n; k++) if (callPh[k] === 2) callT[k] = sec;
     },
     setView(v) {
@@ -259,14 +260,14 @@ export function createSim(opt) {
       if (z < zNear - 14 && !callPh[k] && ((s.steps + k) % 3) !== 0) {
         const cpt = Math.cos(pt);
         x += Math.sin(yw) * cpt * sp * dt; y += Math.sin(pt) * sp * dt; z += Math.cos(yw) * cpt * sp * dt;
-        wph[k] = (wph[k] + TAU * (0.9 + 1.25 * (sp > 2.6 ? 2.6 : sp)) * T.freq * dt) % TAU;
+        wph[k] = (wph[k] + TAU * (0.7 + 1.55 * (sp > 2.6 ? 2.6 : sp)) * T.freq * dt) % TAU;
         const sl = 2.4;
         if (x > xMax + sl) x = xMax + sl; else if (x < -xMax - sl) x = -xMax - sl;
         if (y > yMax + sl) y = yMax + sl; else if (y < yMin - sl) y = yMin - sl;
         const zHi = callPh[k] ? (camZ - 4.0) : (zNear + sl);
       if (z > zHi) z = zHi; else if (z < zFar - sl) z = zFar - sl;
         px[k] = x; py[k] = y; pz[k] = z;
-        const o = k * 10; pose[o + 8] = Math.min(0.3, (0.06 + 0.075 * Math.min(sp, 2.6)) * T.amp);
+        const o = k * 10; pose[o + 8] = Math.min(0.3, (0.088 + 0.028 * Math.min(sp, 2.6)) * T.amp);
         continue;
       }
       const a = (age[k] += dt);
@@ -336,27 +337,35 @@ export function createSim(opt) {
         if (z > glass) { dz -= (z - glass) * 6.0; wgo[k] = 0; turnMax = Math.max(turnMax, 3.6); }
       }
       if (callPh[k]) {
-        // タップされたねこ: カメラまで近づく → かわいいポーズ → 奥へ去る
+        // タップされたねこ: 正立のまま顔をカメラへ向け、近づいてかわいいポーズ、それから奥へ去る
         const frontZ = Math.max(zNear + 2.15, camZ - 6.0);
         const leaveZ = zNear - 10.0;
         const tLook = (0 - camZ) !== 0 ? (frontZ - camZ) / (0 - camZ) : 1;
         const yShow = camY + tLook * (lookY - camY);
+        const faceY = callPh[k] === 3
+          ? Math.atan2(0 - x, leaveZ - z)
+          : Math.atan2(0 - x, camZ - z);
+        const yawErr = wrapPI(faceY - yw);
+        const facing = Math.abs(yawErr) < 0.55;
+        pitchT = 0;
         if (callPh[k] === 1) {
-          dz += (frontZ - z) * 0.48; dx += -x * 0.14;
-          dy += (yShow - y) * 0.28;
-          sDes = Math.max(sDes, 2.6 + Math.min(3.2, Math.max(0, frontZ - z) * 0.12));
-          turnMax = Math.max(turnMax, 3.9);
-          if (!air[k] && z >= frontZ - 0.45) { callPh[k] = 2; callT[k] = 1.5 + sed[k] * 1.0; }
+          // まずその場で向きを変え、顔が向いてから魚のように加速して近づく（後ろ向きのまま押さない）
+          dz += (frontZ - z) * (facing ? 0.48 : 0.06);
+          dx += -x * 0.14;
+          dy += (yShow - y) * 0.22;
+          sDes = facing ? Math.max(sDes, 2.4 + Math.min(3.0, Math.max(0, frontZ - z) * 0.11)) : 0.42;
+          turnMax = Math.max(turnMax, 4.6);
+          if (!air[k] && z >= frontZ - 0.45 && facing) { callPh[k] = 2; callT[k] = callHold > 0 ? callHold : (2.4 + sed[k] * 1.4); }
         } else if (callPh[k] === 2) {
           dz += (frontZ - z) * 0.85; dx += -x * 0.06;
           dy += (yShow - y) * 0.18;
-          sDes = 0.06; turnMax = Math.max(turnMax, 3.9);
-          if (callKind[k] === 3) pitchT = 0.95;
+          sDes = 0.08; turnMax = Math.max(turnMax, 4.4);
           callT[k] -= dt;
           if (callT[k] <= 0) { callPh[k] = 3; callT[k] = 8.0; }
         } else {
-          dz += (leaveZ - z) * 0.36;
-          sDes = Math.max(sDes, 2.2); turnMax = Math.max(turnMax, 3.8);
+          dz += (leaveZ - z) * (Math.abs(yawErr) < 0.85 ? 0.36 : 0.07);
+          sDes = Math.abs(yawErr) < 0.85 ? Math.max(sDes, 2.2) : 0.55;
+          turnMax = Math.max(turnMax, 4.2);
           callT[k] -= dt;
           if (z <= leaveZ + 1.4 || callT[k] <= 0) { callPh[k] = 0; callT[k] = 0; if (callN > 0) callN--; }
         }
@@ -430,17 +439,26 @@ export function createSim(opt) {
       let target = sDes * (1 - 0.22 * Math.min(1, Math.abs(om) / (turnMax + 0.5)));
       if (spawnW < 1) target = spd[k] * (1 - spawnW) + target * spawnW;
       sp += (target - sp) * (1 - Math.exp(-dt * kAcc)); spd[k] = sp;
-      if (callPh[k] === 2) {
-        if (callKind[k] === 2) yw = wrapPI(yw + 3.8 * dt);
-        else yw = wrapPI(yw + wrapPI(0 - yw) * Math.min(1, dt * 7));
+      if (callPh[k]) {
+        // ヨーだけでカメラ（去るときは進行方向）へ滑らかに向く。ピッチは浅く、上下逆さまを通らない
+        const leaveZ = zNear - 10.0;
+        const faceY = callPh[k] === 3 ? Math.atan2(0 - x, leaveZ - z) : Math.atan2(0 - x, camZ - z);
+        const lookDx = 0 - x, lookDy = camY - y, lookDz = camZ - z;
+        let faceP = 0;
+        if (callPh[k] !== 3) {
+          faceP = Math.atan2(lookDy, Math.hypot(lookDx, lookDz) || 1e-3);
+          if (faceP > 0.22) faceP = 0.22; else if (faceP < -0.22) faceP = -0.22;
+        }
+        yw = wrapPI(yw + wrapPI(faceY - yw) * Math.min(1, dt * (callPh[k] === 2 ? 7 : 6)));
         yaw[k] = yw;
-        if (callKind[k] === 3) { pt += (0.95 - pt) * Math.min(1, dt * 5); pit[k] = pt; }
-        else { pt += (0 - pt) * Math.min(1, dt * 5); pit[k] = pt; }
+        pt += (faceP - pt) * Math.min(1, dt * 5);
+        if (pt > 0.22) pt = 0.22; else if (pt < -0.22) pt = -0.22;
+        pit[k] = pt;
       }
       const cpt = Math.cos(pt);
       x += Math.sin(yaw[k]) * cpt * sp * dt; y += Math.sin(pt) * sp * dt; z += Math.cos(yaw[k]) * cpt * sp * dt;
       if (callPh[k] === 2) {
-        y += Math.sin(t * 3.4 + sed[k] * 6.0) * 0.05;
+        y += Math.sin(t * 2.15 + sed[k] * 6.0) * 0.035;
         const frontZ = Math.max(zNear + 2.15, camZ - 6.0);
         const tLook = (0 - camZ) !== 0 ? (frontZ - camZ) / (0 - camZ) : 1;
         const yShow = camY + tLook * (lookY - camY);
@@ -458,11 +476,14 @@ export function createSim(opt) {
       px[k] = x; py[k] = y; pz[k] = z;
       // --- 尾ふり（速いほど速く・大きく） ---
       const sp1 = sp > 2.6 ? 2.6 : sp;
-      let amp = (0.06 + 0.075 * sp1) * T.amp;
+      let amp = (0.088 + 0.028 * sp1) * T.amp;
       if (ty === 11) amp *= 0.35 + 0.65 * Math.min(1, Math.max(0, (sp - 0.4) / 1.4));
       if (ty === 9 && stv[k] <= 0) amp *= 0.4;
-      wph[k] = (wph[k] + TAU * (0.9 + 1.25 * sp1) * T.freq * (0.9 + 0.2 * sed[k]) * dt) % TAU;
-      rol[k] = -om * 0.2 > 0.5 ? 0.5 : (-om * 0.2 < -0.5 ? -0.5 : -om * 0.2);
+      wph[k] = (wph[k] + TAU * (0.7 + 1.55 * sp1) * T.freq * (0.9 + 0.2 * sed[k]) * dt) % TAU;
+      let bank = -om * 0.18;
+      if (bank > 0.28) bank = 0.28; else if (bank < -0.28) bank = -0.28;
+      if (callPh[k]) { bank *= callPh[k] === 2 ? 0.15 : 0.35; amp = callPh[k] === 2 ? Math.min(amp, 0.05) : Math.max(amp, 0.07); }
+      rol[k] = bank;
       // 出力用に一時保存（amp, bend）
       const o = k * 10; pose[o + 8] = amp > 0.3 ? 0.3 : amp; pose[o + 9] = om * 0.1 > 0.26 ? 0.26 : (om * 0.1 < -0.26 ? -0.26 : om * 0.1);
     }
@@ -472,8 +493,14 @@ export function createSim(opt) {
   s.sync = () => {
     for (let k = 0; k < n; k++) {
       const o = k * 10;
-      const yw = yaw[k] - 0.5 * Math.sin(yaw[k]); // 少しカメラ側を向いて、泳ぎながら顔が見えるように
-      const hy = yw * 0.5, hp = -pit[k] * 0.5, hr = rol[k] * 0.5;
+      // 呼ばれている間はバイアスなしで、鼻が進行／カメラ方向を向く（モデルの前方は +Z）
+      const yw = callPh[k] ? yaw[k] : (yaw[k] - 0.5 * Math.sin(yaw[k]));
+      let pv = pit[k], rv = rol[k];
+      if (callPh[k]) {
+        if (pv > 0.22) pv = 0.22; else if (pv < -0.22) pv = -0.22;
+        if (rv > 0.16) rv = 0.16; else if (rv < -0.16) rv = -0.16;
+      }
+      const hy = yw * 0.5, hp = -pv * 0.5, hr = rv * 0.5;
       const sy = Math.sin(hy), cy = Math.cos(hy), sx = Math.sin(hp), cx = Math.cos(hp), sz = Math.sin(hr), cz = Math.cos(hr);
       // q = qy * qx * qz
       const ax = cy * sx, ay = sy * cx, az = -sy * sx, aw = cy * cx;
