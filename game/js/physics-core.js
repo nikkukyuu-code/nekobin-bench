@@ -130,6 +130,11 @@ export function createSim(opt) {
   let camZ = 13.7, camY = 10.3, lookY = 8.0;
   let sCx = new Float32Array(schoolCap), sCy = new Float32Array(schoolCap), sCz = new Float32Array(schoolCap), sFx = new Float32Array(schoolCap), sFz = new Float32Array(schoolCap), sN = new Float32Array(schoolCap);
   let tCx = new Float32Array(schoolCap), tCy = new Float32Array(schoolCap), tCz = new Float32Array(schoolCap), tFx = new Float32Array(schoolCap), tFz = new Float32Array(schoolCap), tN = new Float32Array(schoolCap);
+  const SHOW_MAX = 32;
+  const showIdx = new Int32Array(SHOW_MAX);
+  const showTx = new Float32Array(SHOW_MAX), showTy = new Float32Array(SHOW_MAX), showTz = new Float32Array(SHOW_MAX);
+  const showPx = new Float32Array(SHOW_MAX), showPy = new Float32Array(SHOW_MAX), showPz = new Float32Array(SHOW_MAX);
+  const showPh = new Uint8Array(SHOW_MAX);
   const s = {
     nextId: 1, poured: 0, steps: 0, waterY: S, swimN: 0, splashes: [],
     liveCap: 1e9, recyc: 0,
@@ -234,6 +239,33 @@ export function createSim(opt) {
     let sw = sCx; sCx = tCx; tCx = sw; sw = sCy; sCy = tCy; tCy = sw; sw = sCz; sCz = tCz; tCz = sw; sw = sFx; sFx = tFx; tFx = sw; sw = sFz; sFz = tFz; tFz = sw; sw = sN; sN = tN; tN = sw;
     for (let i = 0; i < schoolN; i++) { tCx[i] = 0; tCy[i] = 0; tCz[i] = 0; tFx[i] = 0; tFz[i] = 0; tN[i] = 0; }
     const bxs = b.x, bys = b.y;
+    // カメラから約6だけ手前。ほかのねこより必ず前に出して重ならないようにする
+    const callFrontZ = camZ - 6.0;
+    const packZ = callFrontZ - 2.25;
+    const callLookT = (0 - camZ) !== 0 ? (callFrontZ - camZ) / (0 - camZ) : 1;
+    const callY0 = camY + callLookT * (lookY - camY);
+    let showN = 0;
+    if (callN) {
+      for (let k = 0; k < n; k++) {
+        const ph = callPh[k];
+        if (ph !== 1 && ph !== 2) continue;
+        if (showN < SHOW_MAX) showIdx[showN++] = k;
+      }
+      for (let i = 1; i < showN; i++) {
+        const v = showIdx[i]; let j = i;
+        while (j > 0 && id[showIdx[j - 1]] > id[v]) { showIdx[j] = showIdx[j - 1]; j--; }
+        showIdx[j] = v;
+      }
+      const span = Math.min(1.75, 5.4 / Math.max(1, showN));
+      for (let i = 0; i < showN; i++) {
+        const k = showIdx[i], slot = i - (showN - 1) * 0.5;
+        showTx[i] = slot * span;
+        showTy[i] = callY0 + (showN > 1 ? ((i & 1) ? 0.28 : -0.18) : 0);
+        showTz[i] = callFrontZ;
+        showPx[i] = px[k]; showPy[i] = py[k]; showPz[i] = pz[k];
+        showPh[i] = callPh[k];
+      }
+    }
     for (let k = 0; k < n; k++) {
       const ty = typ[k], T = SWIM_TYPES[ty];
       let x = px[k], y = py[k], z = pz[k], yw = yaw[k], pt = pit[k], sp = spd[k];
@@ -264,7 +296,7 @@ export function createSim(opt) {
         const sl = 2.4;
         if (x > xMax + sl) x = xMax + sl; else if (x < -xMax - sl) x = -xMax - sl;
         if (y > yMax + sl) y = yMax + sl; else if (y < yMin - sl) y = yMin - sl;
-        const zHi = callPh[k] ? (camZ - 4.0) : (zNear + sl);
+        const zHi = callPh[k] ? (camZ - 4.0) : (showN ? Math.min(zNear + sl, packZ) : (zNear + sl));
       if (z > zHi) z = zHi; else if (z < zFar - sl) z = zFar - sl;
         px[k] = x; py[k] = y; pz[k] = z;
         const o = k * 10; pose[o + 8] = Math.min(0.3, (0.088 + 0.028 * Math.min(sp, 2.6)) * T.amp);
@@ -320,7 +352,8 @@ export function createSim(opt) {
       if (wand[k] && !callPh[k]) {
         // 奥行きを往復。2 はまっすぐカメラへ向かい、ガラス（zNear+1.15）の手前で引き返す。
         const backZ = sed[k] < 0.55 ? (zFar + 5.5 + sed[k] * 8.0) : (zMid - 2.0 - sed[k] * 10.0);
-        const frontZ = wand[k] === 2 ? (zNear + 1.55 + sed[k] * 0.5) : (zNear - 1.2 - sed[k] * 3.0);
+        let frontZ = wand[k] === 2 ? (zNear + 1.55 + sed[k] * 0.5) : (zNear - 1.2 - sed[k] * 3.0);
+        if (showN && frontZ > packZ) frontZ = packZ;
         if (wgo[k]) { if (z >= frontZ - 0.8) wgo[k] = 0; }
         else if (z <= backZ + 1.6) wgo[k] = 1;
         const zT = wgo[k] ? frontZ : backZ;
@@ -333,15 +366,20 @@ export function createSim(opt) {
           sDes = Math.max(sDes, 2.15 + sed[k] * 0.35);
           if (z > frontZ - 3.2) turnMax = Math.max(turnMax, 3.4);
         } else sDes = Math.max(sDes, 1.65);
-        const glass = zNear + 1.15; // 硬いクランプ（zNear+2.4）より手前
+        const glass = showN ? Math.min(zNear + 1.15, packZ) : (zNear + 1.15); // 硬いクランプ（zNear+2.4）より手前
         if (z > glass) { dz -= (z - glass) * 6.0; wgo[k] = 0; turnMax = Math.max(turnMax, 3.6); }
       }
       if (callPh[k]) {
         // タップされたねこ: 正立のまま顔をカメラへ向け、近づいてかわいいポーズ、それから奥へ去る
-        const frontZ = Math.max(zNear + 2.15, camZ - 6.0);
+        // 同時に呼ばれたねこは横にずらした位置へ（重ならない）
+        let sI = -1;
+        if (callPh[k] !== 3) {
+          for (let i = 0; i < showN; i++) if (showIdx[i] === k) { sI = i; break; }
+        }
+        const frontZ = sI >= 0 ? showTz[sI] : callFrontZ;
+        const yShow = sI >= 0 ? showTy[sI] : callY0;
+        const xShow = sI >= 0 ? showTx[sI] : 0;
         const leaveZ = zNear - 10.0;
-        const tLook = (0 - camZ) !== 0 ? (frontZ - camZ) / (0 - camZ) : 1;
-        const yShow = camY + tLook * (lookY - camY);
         const faceY = callPh[k] === 3
           ? Math.atan2(0 - x, leaveZ - z)
           : Math.atan2(0 - x, camZ - z);
@@ -351,13 +389,13 @@ export function createSim(opt) {
         if (callPh[k] === 1) {
           // まずその場で向きを変え、顔が向いてから魚のように加速して近づく（後ろ向きのまま押さない）
           dz += (frontZ - z) * (facing ? 0.48 : 0.06);
-          dx += -x * 0.14;
+          dx += (xShow - x) * 0.16;
           dy += (yShow - y) * 0.22;
           sDes = facing ? Math.max(sDes, 2.4 + Math.min(3.0, Math.max(0, frontZ - z) * 0.11)) : 0.42;
           turnMax = Math.max(turnMax, 4.6);
-          if (!air[k] && z >= frontZ - 0.45 && facing) { callPh[k] = 2; callT[k] = callHold > 0 ? callHold : (2.4 + sed[k] * 1.4); }
+          if (!air[k] && z >= frontZ - 0.45 && Math.abs(x - xShow) < 1.15 && facing) { callPh[k] = 2; callT[k] = callHold > 0 ? callHold : (2.4 + sed[k] * 1.4); }
         } else if (callPh[k] === 2) {
-          dz += (frontZ - z) * 0.85; dx += -x * 0.06;
+          dz += (frontZ - z) * 0.85; dx += (xShow - x) * 0.22;
           dy += (yShow - y) * 0.18;
           sDes = 0.08; turnMax = Math.max(turnMax, 4.4);
           callT[k] -= dt;
@@ -372,23 +410,28 @@ export function createSim(opt) {
       }
       const yT = yMin + depthT * (yMax - yMin);
       let ddy = (yT - y) * T.kd; dy += ddy > 1.6 ? 1.6 : ddy < -1.6 ? -1.6 : ddy;
-      // 仲間とぶつからない（ゆるく広がる）
-      const cx = ((x + ox) * inv) | 0, cy = ((y + oy) * inv) | 0, cz = ((z + oz) * inv) | 0;
-      let seen = 0;
-      for (let gz = cz - 1; gz <= cz + 1 && seen < 40; gz++) {
-        if (gz < 0 || gz >= nz) continue;
-        for (let gy = cy - 1; gy <= cy + 1; gy++) {
-          if (gy < 0 || gy >= ny) continue;
-          const row = (gz * ny + gy) * nx;
-          for (let gx = cx - 1; gx <= cx + 1; gx++) {
-            if (gx < 0 || gx >= nx) continue;
-            const c = row + gx;
-            for (let q = cellStart[c], e = cellStart[c + 1]; q < e; q++) {
-              const j = order[q]; if (j === k) continue;
-              const ex = x - px[j], ey = y - py[j], ez = z - pz[j], d2 = ex * ex + ey * ey + ez * ez;
-              if (d2 >= sepR2 || d2 < 1e-8) continue;
-              const d = Math.sqrt(d2), w = (1 - d / sepR) * (1 - d / sepR) * 2.4 / d;
-              dx += ex * w; dy += ey * w * 0.8; dz += ez * w * 0.6; seen++;
+      // 仲間とぶつからない（ゆるく広がる）。呼ばれて手前に来るねこは押されず、周りが道を空ける
+      const showing = callPh[k] === 1 || callPh[k] === 2;
+      if (!showing) {
+        const cx = ((x + ox) * inv) | 0, cy = ((y + oy) * inv) | 0, cz = ((z + oz) * inv) | 0;
+        let seen = 0;
+        for (let gz = cz - 1; gz <= cz + 1 && seen < 40; gz++) {
+          if (gz < 0 || gz >= nz) continue;
+          for (let gy = cy - 1; gy <= cy + 1; gy++) {
+            if (gy < 0 || gy >= ny) continue;
+            const row = (gz * ny + gy) * nx;
+            for (let gx = cx - 1; gx <= cx + 1; gx++) {
+              if (gx < 0 || gx >= nx) continue;
+              const c = row + gx;
+              for (let q = cellStart[c], e = cellStart[c + 1]; q < e; q++) {
+                const j = order[q]; if (j === k) continue;
+                const ex = x - px[j], ey = y - py[j], ez = z - pz[j], d2 = ex * ex + ey * ey + ez * ez;
+                if (d2 >= sepR2 || d2 < 1e-8) continue;
+                const d = Math.sqrt(d2);
+                const boost = (callPh[j] === 1 || callPh[j] === 2) ? 4.2 : 2.4;
+                const w = (1 - d / sepR) * (1 - d / sepR) * boost / d;
+                dx += ex * w; dy += ey * w * 0.8; dz += ez * w * 0.6; seen++;
+              }
             }
           }
         }
@@ -419,6 +462,36 @@ export function createSim(opt) {
         for (let i = 0; i < decor.length; i++) {
           const D = decor[i], ex = x - D.x, ey = y - D.y, ez = z - D.z, rr2 = D.r + 0.55, d2 = ex * ex + ey * ey + ez * ez;
           if (d2 < rr2 * rr2 && d2 > 1e-6) { const d = Math.sqrt(d2), w = 2.6 * (1 - d / rr2) / d; dx += ex * w; dy += ey * w; dz += ez * w * 0.6; }
+        }
+      }
+      // 呼ばれたねことの間（カメラ〜そのねこ）と周囲をほかのねこが魚のように避ける
+      if (showN && !showing && z > zNear - 18) {
+        for (let i = 0; i < showN; i++) {
+          const ax = showPx[i] * 0.4 + showTx[i] * 0.6;
+          const ay = showPy[i] * 0.4 + showTy[i] * 0.6;
+          const az = showPz[i] * 0.4 + showTz[i] * 0.6;
+          const rad = showPh[i] === 2 ? 2.45 : 2.15;
+          let ex = x - ax, ey = y - ay, ez = z - az, d2 = ex * ex + ey * ey + ez * ez;
+          if (d2 < rad * rad && d2 > 1e-8) {
+            const d = Math.sqrt(d2), w = (showPh[i] === 2 ? 7.8 : 5.4) * (1 - d / rad) / d;
+            dx += ex * w; dy += ey * w * 0.65; dz += ez * w * 0.8;
+          }
+          // カメラから展示位置へ向かう通路
+          const c0y = camY, c0z = camZ, bx = ax, by = ay, bz = az - 1.35;
+          const abx = bx - 0, aby = by - c0y, abz = bz - c0z;
+          const apx = x - 0, apy = y - c0y, apz = z - c0z;
+          const ab2 = abx * abx + aby * aby + abz * abz || 1;
+          let tt = (apx * abx + apy * aby + apz * abz) / ab2;
+          if (tt < 0.02) tt = 0.02; else if (tt > 1) tt = 1;
+          const qx = abx * tt, qy = c0y + aby * tt, qz = c0z + abz * tt;
+          ex = x - qx; ey = y - qy; ez = z - qz; d2 = ex * ex + ey * ey + ez * ez;
+          const crad = 2.15 + (1 - tt) * 0.35;
+          if (d2 < crad * crad) {
+            if (d2 < 1e-6) { ex = x >= ax ? 1 : -1; ey = 0; ez = 0; d2 = 1; }
+            const d = Math.sqrt(d2), w = 8.5 * (1 - d / crad) / d;
+            dx += ex * w; dy += ey * w * 0.4; dz += ez * w * 0.3;
+            if (z > az - 0.8) dz -= 3.6 * (1 - d / crad);
+          }
         }
       }
       // --- 向きをなめらかに変える ---
@@ -459,11 +532,10 @@ export function createSim(opt) {
       x += Math.sin(yaw[k]) * cpt * sp * dt; y += Math.sin(pt) * sp * dt; z += Math.cos(yaw[k]) * cpt * sp * dt;
       if (callPh[k] === 2) {
         y += Math.sin(t * 2.15 + sed[k] * 6.0) * 0.035;
-        const frontZ = Math.max(zNear + 2.15, camZ - 6.0);
-        const tLook = (0 - camZ) !== 0 ? (frontZ - camZ) / (0 - camZ) : 1;
-        const yShow = camY + tLook * (lookY - camY);
+        let xShow = 0, yShow = callY0, frontZ = callFrontZ;
+        for (let i = 0; i < showN; i++) if (showIdx[i] === k) { xShow = showTx[i]; yShow = showTy[i]; frontZ = showTz[i]; break; }
         const a = Math.min(1, dt * 4.5);
-        x += (0 - x) * a;
+        x += (xShow - x) * a;
         y += (yShow - y) * Math.min(1, dt * 3.2);
         z += (frontZ - z) * Math.min(1, dt * 4.0);
       }
@@ -471,7 +543,7 @@ export function createSim(opt) {
       const sl = 2.4;
       if (x > xMax + sl) x = xMax + sl; else if (x < -xMax - sl) x = -xMax - sl;
       if (y > yMax + sl) y = yMax + sl; else if (y < yMin - sl) y = yMin - sl;
-      const zHi = callPh[k] ? (camZ - 4.0) : (zNear + sl);
+      const zHi = callPh[k] ? (camZ - 4.0) : (showN ? Math.min(zNear + sl, packZ) : (zNear + sl));
       if (z > zHi) z = zHi; else if (z < zFar - sl) z = zFar - sl;
       px[k] = x; py[k] = y; pz[k] = z;
       // --- 尾ふり（速いほど速く・大きく） ---
