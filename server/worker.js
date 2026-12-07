@@ -1,4 +1,4 @@
-// neko-bench-ranking — ねこ瓶ベンチ (3D cat-jar benchmark) online ranking. Cloudflare Worker + D1.
+// neko-bench-ranking — 猫ベンチ (3D cat-jar benchmark) online ranking. Cloudflare Worker + D1.
 // Score = total cats poured in a 60 s run (including overflow / spilled). Higher is better. Separate boards for mobile / pc.
 // Nickname system = same as house-ranking / stb-ranking (register → id+secret, /nickname, 12 chars, duplicate → number suffix).
 // Tables are prefixed neko_bench_ so they can share the stb-ranking production D1 (D1 limit 10/10). No cron, no delete endpoints.

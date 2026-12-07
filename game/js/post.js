@@ -1,4 +1,4 @@
-// ねこ瓶ベンチ — 後処理：MSAA のオフスクリーン → ブルーム → ACES + sRGB で画面へ。
+// 猫ベンチ — 後処理：MSAA のオフスクリーン → ブルーム → ACES + sRGB で画面へ。
 import * as THREE from './vendor/three.module.min.js';
 
 const VERT = /* glsl */`varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`;

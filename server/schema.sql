@@ -1,4 +1,4 @@
--- ねこ瓶ベンチ ranking tables. Prefixed neko_bench_ so they live alongside stb-ranking tables in the shared
+-- 猫ベンチ ranking tables. Prefixed neko_bench_ so they live alongside stb-ranking tables in the shared
 -- production D1 (stb-ranking). Test D1 (stb-ranking-test) uses the same names.
 -- Additive only: CREATE ... IF NOT EXISTS. Never ALTER/DROP/DELETE existing objects.
 CREATE TABLE IF NOT EXISTS neko_bench_players (id TEXT PRIMARY KEY, secret_hash TEXT NOT NULL, nickname TEXT NOT NULL, ip TEXT, created_at INTEGER NOT NULL);

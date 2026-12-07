@@ -5,7 +5,7 @@
 <!--nk-autoupdate--><script>
 /* 自動更新: 新しい版が公開されたら、安全なとき（タイトル画面など・試合中でない）だけ自動で読み込み直す。記録(localStorage)には触れない。 */
 (function () {
-  var PAGE_LABEL = '2026-12-07 05:20:59';
+  var PAGE_LABEL = '2026-12-07 13:51:01';
   var URL = '/nekobin-bench/version.json', KEY = 'nkReloadFor:nekobin-bench', EVERY = 60;
   function safe() { try { return !!(document.querySelector('#screen-title.active, #screen-ranking.active') && !(document.activeElement && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName))); } catch (e) { return false; } }
   var busy = false;
@@ -30,10 +30,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
   <meta name="theme-color" content="#fff3e2" />
-  <title>ねこ瓶ベンチ｜3D ねこベンチマーク</title>
+  <title>猫ベンチ｜3D ねこベンチマーク</title>
   <meta name="description" content="1000種類のねこを猫出しから注ぐ3Dベンチマーク。画面が20fpsを切らない範囲で一匹ずつ注ぎ、60秒の匹数を競います。ねこは空中を落ちて水に入り、魚みたいに泳ぎ続けます。" />
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22%3E%3Ctext y=%22.9em%22 font-size=%2290%22%3E%F0%9F%90%B1%3C/text%3E%3C/svg%3E" />
-  <link rel="stylesheet" href="css/style.css?v=20261207052059" />
+  <link rel="stylesheet" href="css/style.css?v=20261207135101" />
 <script>
 /* 訪問ログ: 説明ページ/ゲームの読み込みと計測開始。端末ごとの乱数ID・粗いOS/ブラウザ・参照元のみ。IPや個人情報は送らない。失敗しても何もしない。 */
 (function () {
@@ -94,7 +94,7 @@
     <div class="title-card">
       <div class="title-head">
       <p class="kicker">3D ねこベンチマーク</p>
-      <h1>ねこ瓶<span>ベンチ</span></h1>
+      <h1>猫<span>ベンチ</span></h1>
       <p class="ver" id="ver"></p>
       </div>
       <p class="lead">60秒で何匹注げるか！ 猫出しから落ちたねこは、水に入ってから魚みたいに泳ぎ続けます。端末が速いほどたくさん注げる。<br />ねこは全<b>1000種類</b>。図鑑 <b id="dex-title">0/1000種</b></p>
@@ -115,7 +115,7 @@
         <a class="hub-link" href="https://nikkukyuu-code.github.io/">トップページに戻る</a>
         <a class="hub-link" href="../">ルール説明へ</a>
         <a class="hub-link" href="https://freegame-mugen.jp/cms/mt-cp.cgi?__mode=view&amp;blog_id=1&amp;id=13413" target="_blank" rel="noopener">フリーゲーム夢現</a>
-        <button type="button" class="hub-link share-btn" data-share-btn data-share-title="ねこ瓶ベンチ" data-share-text="ブラウザゲーム「ねこ瓶ベンチ」 ほかのゲームもこちらから遊べます">共有</button>
+        <button type="button" class="hub-link share-btn" data-share-btn data-share-title="猫ベンチ" data-share-text="ブラウザゲーム「猫ベンチ」 ほかのゲームもこちらから遊べます">共有</button>
       </div>
     </div>
   </section>
@@ -165,7 +165,7 @@
         <div class="r-row"><button type="button" id="btn-result-rank" class="sub-btn">🏆 ランキング</button><button type="button" id="btn-result-title" class="sub-btn">モード選択</button></div>
         <div class="r-hub">
           <a class="hub-link" href="https://nikkukyuu-code.github.io/">トップページへ</a>
-          <button type="button" class="hub-link share-btn" data-share-btn data-share-title="ねこ瓶ベンチ" data-share-text="ブラウザゲーム「ねこ瓶ベンチ」 ほかのゲームもこちらから遊べます">共有</button>
+          <button type="button" class="hub-link share-btn" data-share-btn data-share-title="猫ベンチ" data-share-text="ブラウザゲーム「猫ベンチ」 ほかのゲームもこちらから遊べます">共有</button>
         </div>
       </div>
     </div>
@@ -188,7 +188,7 @@
     </div>
   </section>
 
-  <script type="module" src="js/main.js?v=20261207052059"></script>
+  <script type="module" src="js/main.js?v=20261207135101"></script>
 
 <script>
 /* 共有ボタン: navigator.share → fallback copy + toast (X / LINE) */

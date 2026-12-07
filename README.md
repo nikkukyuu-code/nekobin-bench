@@ -1,4 +1,4 @@
-# ねこ瓶ベンチ
+# 猫ベンチ
 
 3D cat-pouring benchmark (three.js rendering + a fish-swim simulation in a Web Worker; max pour rate about 300 cats/s on PC (one every ~3 ms) and about 75 cats/s on mobile (one every ~13 ms); pour rate adapts to keep 20 FPS. PC and mobile rankings are separate boards. Water column is twice as deep as before (H 10.4). Poured cats stay visible for the whole run (no live-cap recycling)). Cats leave the 猫出し (pourer) above the water, fall through the air, splash in, then keep swimming. Explanation page: https://nikkukyuu-code.github.io/nekobin-bench/ — Play: https://nikkukyuu-code.github.io/nekobin-bench/game/
 
