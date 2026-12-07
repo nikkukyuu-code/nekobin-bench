@@ -5,7 +5,7 @@
 <!--nk-autoupdate--><script>
 /* 自動更新: 新しい版が公開されたら、安全なとき（タイトル画面など・試合中でない）だけ自動で読み込み直す。記録(localStorage)には触れない。 */
 (function () {
-  var PAGE_LABEL = '2026-12-07 13:51:01';
+  var PAGE_LABEL = '2026-12-07 14:02:23';
   var URL = '/nekobin-bench/version.json', KEY = 'nkReloadFor:nekobin-bench', EVERY = 60;
   function safe() { try { return !!(document.querySelector('#screen-title.active, #screen-ranking.active') && !(document.activeElement && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName))); } catch (e) { return false; } }
   var busy = false;
@@ -33,7 +33,7 @@
   <title>猫ベンチ｜3D ねこベンチマーク</title>
   <meta name="description" content="1000種類のねこを猫出しから注ぐ3Dベンチマーク。画面が20fpsを切らない範囲で一匹ずつ注ぎ、60秒の匹数を競います。ねこは空中を落ちて水に入り、魚みたいに泳ぎ続けます。" />
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22%3E%3Ctext y=%22.9em%22 font-size=%2290%22%3E%F0%9F%90%B1%3C/text%3E%3C/svg%3E" />
-  <link rel="stylesheet" href="css/style.css?v=20261207135101" />
+  <link rel="stylesheet" href="css/style.css?v=20261207140223" />
 <script>
 /* 訪問ログ: 説明ページ/ゲームの読み込みと計測開始。端末ごとの乱数ID・粗いOS/ブラウザ・参照元のみ。IPや個人情報は送らない。失敗しても何もしない。 */
 (function () {
@@ -97,26 +97,31 @@
       <h1>猫<span>ベンチ</span></h1>
       <p class="ver" id="ver"></p>
       </div>
-      <p class="lead">60秒で何匹注げるか！ 猫出しから落ちたねこは、水に入ってから魚みたいに泳ぎ続けます。端末が速いほどたくさん注げる。<br />ねこは全<b>1000種類</b>。図鑑 <b id="dex-title">0/1000種</b></p>
-      <p class="fps-rule" id="fps-rule">画面が20fpsを切らない範囲で、できるだけ速くねこを注ぎます（最速はPC版 約300匹/秒＝約3ミリ秒に1匹、モバイル版 約75匹/秒＝約13ミリ秒に1匹）</p>
+      <p class="lead">60秒で何匹注げるか！ 猫出しから落ちたねこは水に入り、魚みたいに泳ぎ続けます。全<b>1000種類</b>／図鑑 <b id="dex-title">0/1000種</b></p>
+      <p class="fps-rule" id="fps-rule">20fpsを切らない範囲で、できるだけ速く注ぎます（最速：PC 約300匹/秒、モバイル 約75匹/秒）</p>
       <div class="modes">
-        <button type="button" class="mode-card" id="card-pc"><span class="mc-ico">💻</span><b>PC版</b><small>超ミニねこ</small><span class="mc-best">ベスト <b id="best-pc">0匹</b></span><small class="rank-lock" id="lock-pc" hidden>この端末ではランキング登録されません（PCはPC版、スマホはモバイル版で登録できます）</small></button>
-        <button type="button" class="mode-card" id="card-mobile"><span class="mc-ico">📱</span><b>モバイル版</b><small>ミニねこ・スマホ最適化</small><span class="mc-best">ベスト <b id="best-mobile">0匹</b></span><small class="rank-lock" id="lock-mobile" hidden>この端末ではランキング登録されません（PCはPC版、スマホはモバイル版で登録できます）</small></button>
+        <button type="button" class="mode-card" id="card-pc"><span class="mc-ico">💻</span><b>PC版</b><small>超ミニねこ</small><span class="mc-best">ベスト <b id="best-pc">0匹</b></span><small class="rank-lock" id="lock-pc" hidden>この端末では登録されません</small></button>
+        <button type="button" class="mode-card" id="card-mobile"><span class="mc-ico">📱</span><b>モバイル版</b><small>ミニねこ・スマホ最適化</small><span class="mc-best">ベスト <b id="best-mobile">0匹</b></span><small class="rank-lock" id="lock-mobile" hidden>この端末では登録されません</small></button>
       </div>
-      <p class="rank-rule">ランキングに登録できるのは、<b>パソコンでPC版</b>、<b>スマートフォンでモバイル版</b>を遊んだときだけです。違う組み合わせでも遊べますが、記録は登録されません。</p>
-      <p class="rank-hint" id="rank-hint" hidden>この端末ではランキング登録されません（PCはPC版、スマホはモバイル版で登録できます）</p>
+      <p class="rank-rule">ランキング登録は、<b>パソコンでPC版</b>、<b>スマホでモバイル版</b>のときだけです。他の組み合わせでも遊べますが、登録されません。</p>
+      <p class="rank-hint" id="rank-hint" hidden>この端末ではランキング登録されません（PCはPC版、スマホはモバイル版）</p>
+      <div class="title-actions">
       <button type="button" id="btn-start" class="big-btn">モバイル版でスタート</button>
       <button type="button" id="btn-ranking" class="sub-btn">🏆 ランキング</button>
+      </div>
       <p class="device">この端末: <b id="device-name">判定中…</b></p>
       <p class="howto">猫出しはドラッグ（PCは ←→ / A・D キーも）で左右に動かせます。猫をタップするとこっちに来るよ</p>
-      <a class="btn-transfer" id="btn-transfer" href="/transfer/?from=/nekobin-bench/game/">🔄 引き継ぎ<small>（機種変更・データ移行）</small></a>
-      <a class="save-notice" id="save-notice" href="/transfer/?from=/nekobin-bench/game/"><b class="dl-h">⚠ 記録が消えることがあります：</b><span class="dl-li">・iPhoneのSafariで7日くらい遊ばなかったとき</span><span class="dl-li">・ブラウザの履歴やデータを消したとき</span><span class="dl-li">・プライベートモードで遊んだとき</span><span class="dl-p dl-home">📱 iPhoneは「ホーム画面に追加」して遊ぶと消えにくくなります</span><span class="dl-p">スマホを買い替える前に「引き継ぎ」ボタンで引き継ぎIDを発行してメモしてください（IDと数字だけで戻せます）。<span class="easy-link">かんたんな方法はこちら ›</span></span></a>
-      <div class="title-footer-row">
-        <a class="hub-link" href="https://nikkukyuu-code.github.io/">トップページに戻る</a>
-        <a class="hub-link" href="../">ルール説明へ</a>
-        <a class="hub-link" href="https://freegame-mugen.jp/cms/mt-cp.cgi?__mode=view&amp;blog_id=1&amp;id=13413" target="_blank" rel="noopener">フリーゲーム夢現</a>
-        <button type="button" class="hub-link share-btn" data-share-btn data-share-title="猫ベンチ" data-share-text="ブラウザゲーム「猫ベンチ」 ほかのゲームもこちらから遊べます">共有</button>
-      </div>
+      <nav class="title-links" aria-label="その他のリンク">
+        <a class="btn-transfer" id="btn-transfer" href="/transfer/?from=/nekobin-bench/game/" title="機種変更・データ移行">引き継ぎ</a>
+        <a href="https://nikkukyuu-code.github.io/" title="トップページに戻る">トップ</a>
+        <a href="../" title="ルール説明へ">ルール</a>
+        <a href="https://freegame-mugen.jp/cms/mt-cp.cgi?__mode=view&amp;blog_id=1&amp;id=13413" target="_blank" rel="noopener" title="フリーゲーム夢現">夢現</a>
+        <button type="button" class="share-btn" data-share-btn data-share-title="猫ベンチ" data-share-text="ブラウザゲーム「猫ベンチ」 ほかのゲームもこちらから遊べます">共有</button>
+      </nav>
+      <details class="title-more" id="save-notice">
+        <summary>記録について</summary>
+        <p>記録はこの端末に保存されます。iPhoneのSafariで7日ほど遊ばない、履歴やデータを消す、プライベートモードだと消えることがあります。ホーム画面に追加すると消えにくくなります。機種変更前に「引き継ぎ」でIDを発行してください。<a class="easy-link" href="/transfer/?from=/nekobin-bench/game/">かんたんな方法はこちら</a></p>
+      </details>
     </div>
   </section>
 
@@ -188,7 +193,7 @@
     </div>
   </section>
 
-  <script type="module" src="js/main.js?v=20261207135101"></script>
+  <script type="module" src="js/main.js?v=20261207140223"></script>
 
 <script>
 /* 共有ボタン: navigator.share → fallback copy + toast (X / LINE) */

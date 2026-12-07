@@ -1,15 +1,15 @@
 // 猫ベンチ — 3D ねこ注ぎベンチマーク (three.js 描画 + 猫出しからの落下と水中の泳ぎを Web Worker で計算)
 import * as THREE from './vendor/three.module.min.js';
-import { catKind, catFace, catMotion, catPhase, catScale, OPEN_R, OPEN_Y, SKY_PAD, bucketYOf, worldDims, oceanSurface, SWIM_TYPES, swimTypeOf } from './physics-core.js?v=20261207135101';
-import { buildUnderwater, U as WU } from './underwater.js?v=20261207135101';
-import { createQuality, parseForcedTier, TIERS } from './quality.js?v=20261207135101';
-import { createPost } from './post.js?v=20261207135101';
-import { BUILD_TIME } from './version.js?v=20261207135101';
-import { kindInfo, makeFaceAtlas, makeCatGeometry, makeCatMaterial, FACES, MOTIONS, POSES, catPose } from './cats.js?v=20261207135101';
-import * as fx from './fx.js?v=20261207135101';
-import { detectDevice, isMobileLike, deviceClass, canRankMode, RANK_LOCK_MSG } from './device.js?v=20261207135101';
-import * as rank from './rank.js?v=20261207135101';
-import { createPace, PACE_TARGET, PACE_FLOOR, rateMaxOf } from './pace.js?v=20261207135101';
+import { catKind, catFace, catMotion, catPhase, catScale, OPEN_R, OPEN_Y, SKY_PAD, bucketYOf, worldDims, oceanSurface, SWIM_TYPES, swimTypeOf } from './physics-core.js?v=20261207140223';
+import { buildUnderwater, U as WU } from './underwater.js?v=20261207140223';
+import { createQuality, parseForcedTier, TIERS } from './quality.js?v=20261207140223';
+import { createPost } from './post.js?v=20261207140223';
+import { BUILD_TIME } from './version.js?v=20261207140223';
+import { kindInfo, makeFaceAtlas, makeCatGeometry, makeCatMaterial, FACES, MOTIONS, POSES, catPose } from './cats.js?v=20261207140223';
+import * as fx from './fx.js?v=20261207140223';
+import { detectDevice, isMobileLike, deviceClass, canRankMode, RANK_LOCK_MSG } from './device.js?v=20261207140223';
+import * as rank from './rank.js?v=20261207140223';
+import { createPace, PACE_TARGET, PACE_FLOOR, rateMaxOf } from './pace.js?v=20261207140223';
 
 const $ = (id) => document.getElementById(id);
 const RUN_SEC = 60;
@@ -222,7 +222,7 @@ let fpsSamples = 0, fpsSum = 0, deviceName = '判定中…', lastTick = 0, newKi
 detectDevice().then((d) => { deviceName = d; $('device-name').textContent = d; });
 
 /* ---------- physics worker ---------- */
-const worker = new Worker(new URL('./physics-worker.js?v=20261207135101', import.meta.url), { type: 'module' });
+const worker = new Worker(new URL('./physics-worker.js?v=20261207140223', import.meta.url), { type: 'module' });
 let physReady = false, physVersion = '';
 function postW(m, tr) { worker.postMessage(m, tr || []); }
 worker.onerror = (e) => { console.error('physics worker error', e.message || e); };
@@ -523,8 +523,8 @@ function show(id) { document.querySelectorAll('.screen').forEach((s) => s.classL
 let curMode = lsGet(K_MODE) || (isMobileLike() ? 'mobile' : 'pc');
 function rateRuleText(mode) {
   return mode === 'pc'
-    ? '画面が20fpsを切らない範囲で、できるだけ速くねこを注ぎます（最速は約300匹/秒＝約3ミリ秒に1匹）'
-    : '画面が20fpsを切らない範囲で、できるだけ速くねこを注ぎます（最速は約75匹/秒＝約13ミリ秒に1匹）';
+    ? '20fpsを切らない範囲で、できるだけ速く注ぎます（最速：PC 約300匹/秒）'
+    : '20fpsを切らない範囲で、できるだけ速く注ぎます（最速：モバイル 約75匹/秒）';
 }
 function applyPaceMode() { pace.setMode(curMode); }
 function refreshTitle() {
