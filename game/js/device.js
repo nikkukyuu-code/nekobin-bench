@@ -1,5 +1,5 @@
 // 端末名の自動判定: Android Chrome は UA-CH の model、iPhone は画面サイズから機種系統、PC/Mac は OS + GPU。
-import { friendlyDeviceLabel } from './android-models.js?v=20261208125643';
+import { friendlyDeviceLabel } from './android-models.js?v=20261208130433';
 export { friendlyDeviceLabel };
 function gpuName() {
   try {
