@@ -37,6 +37,16 @@ float heartM(vec2 q){ float X = q.x * 3.0, Y = (q.y + 0.04) * 3.0; float a = X *
 float starM(vec2 q){ float a = atan(q.y, q.x), r = length(q); float R = mix(0.15, 0.42, pow(0.5 + 0.5 * cos(5.0 * (a - 1.5708)), 1.9)); return smoothstep(R, R - 0.045, r); }
 float flowerM(vec2 q){ float a = atan(q.y, q.x), r = length(q); float R = 0.19 + 0.15 * cos(5.0 * (a - 1.5708)); return smoothstep(R, R - 0.04, r); }
 float sakuraM(vec2 q){ float a = atan(q.y, q.x), r = length(q); float R = 0.20 + 0.15 * cos(5.0 * (a - 1.5708)); R -= 0.075 * smoothstep(0.30, 0.0, abs(sin(2.5 * (a - 1.5708)))); return smoothstep(R, R - 0.04, r); }
+// v39: かわいいモチーフ（肉球・くも・さかな・おかし）。目玉に見える点は入れない
+float dsk(vec2 q, vec2 c, float r){ return smoothstep(r, r - 0.035, length(q - c)); }
+float pawM(vec2 q){ q.y += 0.03; float m = smoothstep(1.0, 0.86, length((q - vec2(0.0, -0.08)) / vec2(0.17, 0.135)));
+  m = max(m, dsk(q, vec2(-0.175, 0.09), 0.065)); m = max(m, dsk(q, vec2(-0.062, 0.175), 0.068)); m = max(m, dsk(q, vec2(0.062, 0.175), 0.068)); m = max(m, dsk(q, vec2(0.175, 0.09), 0.065)); return m; }
+float cloudM(vec2 q){ float m = max(max(dsk(q, vec2(-0.15, -0.03), 0.12), dsk(q, vec2(0.0, 0.05), 0.165)), dsk(q, vec2(0.16, -0.02), 0.125));
+  vec2 b = abs(q - vec2(0.0, -0.07)) - vec2(0.17, 0.08); m = max(m, smoothstep(0.035, 0.0, length(max(b, 0.0)) + min(max(b.x, b.y), 0.0) - 0.0)); return m; }
+float fishM(vec2 q){ float m = smoothstep(1.0, 0.84, length((q - vec2(-0.06, 0.0)) / vec2(0.21, 0.125)));
+  float tx = q.x - 0.12; float tail = smoothstep(0.02, -0.01, abs(q.y) - tx * 0.95) * smoothstep(0.30, 0.27, q.x) * step(0.10, q.x); return max(m, tail); }
+float sweetM(vec2 q){ float m = dsk(q, vec2(0.0), 0.14); float ax = abs(q.x);
+  float w = smoothstep(0.02, -0.01, abs(q.y) - (ax - 0.08) * 0.85) * smoothstep(0.30, 0.27, ax) * step(0.11, ax); return max(m, w); }
 float moonM(vec2 q){ float a = smoothstep(0.31, 0.27, length(q)); float b = smoothstep(0.27, 0.23, length(q - vec2(0.13, 0.07))); return clamp(a - b, 0.0, 1.0); }
 
 // 白斑（くつした・タキシード・ハチワレ・ロケット・ぶち）。1=白
@@ -602,7 +612,7 @@ vec3 coat(vec3 p, int part, int pat, int wt, int tip){
     if (body) col = mix(col, C2, ell(vec3(abs(p.x), p.y, p.z), vec3(0.5, -0.2, 0.15), vec3(0.2, 0.08, 0.2), 0.6) * 0.55);
   }
   // ================= もよう（図形・和柄） =================
-  else if (pat >= 70 && pat <= 87) {
+  else if (pat >= 70 && pat <= 95) {
     vec2 uv = uvp(p, head) * (4.2 * f);
     float cleanF = 1.0;
     float m = 0.0; vec3 mc = C2; col = C1;
@@ -638,8 +648,8 @@ vec3 coat(vec3 p, int part, int pat, int wt, int tip){
       float lx = smoothstep(0.04, 0.0, abs(fract(uv.x * 0.55 + 0.25) - 0.5) - 0.46) + smoothstep(0.04, 0.0, abs(fract(uv.y * 0.55 + 0.25) - 0.5) - 0.46);
       col = mix(col, C3, clamp(lx, 0.0, 1.0) * 0.8 * cleanF);
     }
-    else if (pat == 74 || pat == 75 || pat == 76 || pat == 77 || pat == 87) { // ステッカー柄
-      vec2 u2 = uv * 0.9;
+    else if (pat == 74 || pat == 75 || pat == 76 || pat == 77 || pat == 87 || (pat >= 88 && pat <= 91)) { // ステッカー柄（v39: 肉球・くも・さかな・おかし を追加）
+      vec2 u2 = uv * (pat >= 88 ? 0.62 : 0.9); // v39: 新モチーフは大きめに（形がわかるように）
       float row = floor(u2.y);
       u2.x += mod(row, 2.0) * 0.5;
       vec2 id = floor(u2); vec2 g = fract(u2) - 0.5;
@@ -650,6 +660,10 @@ vec3 coat(vec3 p, int part, int pat, int wt, int tip){
       else if (pat == 75) m = starM(g * 0.85);
       else if (pat == 76) { m = flowerM(g * 0.8); }
       else if (pat == 87) m = sakuraM(g * 0.8);
+      else if (pat == 88) m = pawM(g * 0.85);
+      else if (pat == 89) m = cloudM(g * 0.8);
+      else if (pat == 90) m = fishM(g * 0.85 * vec2(flip > 0.5 ? -1.0 : 1.0, 1.0));
+      else if (pat == 91) m = sweetM(g * 0.85);
       else m = moonM(g * 0.85 * vec2(flip > 0.5 ? -1.0 : 1.0, 1.0));
       mc = flip > 0.5 ? C3 : C2;
       if (pat == 87) mc = mix(C2, C3, 0.0);
@@ -734,7 +748,7 @@ vec3 coat(vec3 p, int part, int pat, int wt, int tip){
       col = mix(col, C3, fill * 0.7 * cleanF);
     }
     if (paw && pat != 85) col = mix(col, C1, 0.7);
-    if (ear) col = mix(col, C1, 0.15);
+    if (ear) col = mix(col, C1, 0.6); // v39: 耳はすっきり
     vec3 fbs = lum3(C1) < 0.1 ? mix(C1, C2, 0.55) : (lum3(C2) > lum3(C1) ? C2 : C1); // v39: 顔は明るいほうの色
     col = mix(col, fbs, fz * 0.94);
   }

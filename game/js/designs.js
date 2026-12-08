@@ -12,7 +12,7 @@ export const PAT = {
   FOX: 34, SHIBA: 35, HUSKY: 36, CORGI: 37, CHIPMUNK: 38, HEDGEHOG: 39, ORCA: 42, PENGUIN: 43, BEAK: 44, OMBRE: 45, PEACOCK: 46, PARROT: 47, OWL: 48,
   CLOWN: 50, LADYBUG: 52, CHICK: 57, BANDS: 53, TURTLE: 55, SCALES: 56, COUNTER: 58,
   DOTS: 70, STRIPES: 71, GINGHAM: 72, TARTAN: 73, HEARTS: 74, STARS: 75, FLOWERS: 76, MOONS: 77, RAINBOW: 78, SEIGAIHA: 79, ASANOHA: 80, ICHIMATSU: 81, ARGYLE: 82, ZIGZAG: 83, CONFETTI: 84, CANDY: 85, SHIPPO: 86,
-  SAKURA: 87, ROBOT: 100, CIRCUIT: 101, LEDCHEEK: 102, ASTRO: 103, MECHA: 104, HEXGRID: 105, HOLO: 106, GALAXY: 107, PLANET: 108, UFO: 109,
+  SAKURA: 87, PAW: 88, CLOUD: 89, FISH: 90, SWEETS: 91, ROBOT: 100, CIRCUIT: 101, LEDCHEEK: 102, ASTRO: 103, MECHA: 104, HEXGRID: 105, HOLO: 106, GALAXY: 107, PLANET: 108, UFO: 109,
 };
 
 const WT_NAME = ['', 'くつした', 'タキシード', 'ハチワレ', 'ロケット', 'ぶち'];
@@ -244,13 +244,14 @@ const GROUPS = [
   G('graphic', PAT.MOONS, '月', GP, A(S3, A3, ONE, ONE), 24),
   G('graphic', PAT.RAINBOW, 'にじ', GP, A(S3, A2, ONE, ONE), 24),
   G('graphic', PAT.SEIGAIHA, '青海波', LIGHT(WAGP), A(S3, A2, ONE, ONE), 24),
-  G('graphic', PAT.ASANOHA, '麻の葉', LIGHT(WAGP), A(S3, A2, ONE, ONE), 24),
+  // v39: 細い線の和柄（麻の葉・七宝）・アーガイル・紙ふぶきの枠を、かわいいモチーフ柄に入れかえ（番号の範囲はそのまま）
+  G('graphic', PAT.PAW, '肉球', GP, A(S3, A3, ONE, ONE), 24),
   G('graphic', PAT.ICHIMATSU, '市松', WAGP, A(S3, A2, ONE, ONE), 24),
-  G('graphic', PAT.ARGYLE, 'アーガイル', LIGHT(GP), A(S3, A2, ONE, ONE), 24),
+  G('graphic', PAT.FISH, 'さかな', GP, A(S3, A3, ONE, ONE), 24),
   G('graphic', PAT.ZIGZAG, 'ジグザグ', GP, A(S3, A2, ONE, ONE), 24),
-  G('graphic', PAT.CONFETTI, '紙ふぶき', GP, A(S3, A3, ONE, ONE), 24),
+  G('graphic', PAT.SWEETS, 'おかし', GP, A(S3, A3, ONE, ONE), 24),
   G('graphic', PAT.CANDY, 'キャンディ', GP, A(S3, A2, ONE, ONE), 24),
-  G('graphic', PAT.SHIPPO, '七宝', LIGHT(WAGP), A(S3, A2, ONE, ONE), 20),
+  G('graphic', PAT.CLOUD, 'くも', GP, A(S3, A3, ONE, ONE), 20),
   // --- SF柄 240 ---
   G('scifi', PAT.ROBOT, 'ロボット', SCIP_ROBOT, A(S3, A3, ONE, ONE), 40),
   G('scifi', PAT.CIRCUIT, 'ネオン回路', SCIP_CIRCUIT, A(S3, A3, ONE, ONE), 30),
