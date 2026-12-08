@@ -58,7 +58,8 @@ float whiteSpot(vec3 p, int part, int wt, float sd, float fz){
   float socks = paw ? smoothstep(-0.56, -0.68, -(p.y) * -1.0) : 0.0;
   socks = paw ? smoothstep(-0.56, -0.70, p.y) : 0.0;
   if (wt == 1) return socks;
-  float bib = body ? smoothstep(0.0, 0.2, p.z + w * 0.1) * smoothstep(0.12, -0.14, p.y + w * 0.12) : 0.0;
+  // v39: 胸の白を首まわりいっぱいにすると「首輪の境目」に見えるので、首の下ですぼまる涙形のよだれかけに
+  float bib = body ? smoothstep(0.0, 0.2, p.z + w * 0.1) * smoothstep(0.12, -0.14, p.y + w * 0.12) * smoothstep(0.44, 0.24, abs(p.x) + max(p.y + 0.12, 0.0) * 1.3) : 0.0;
   float belly = body ? smoothstep(-0.42, -0.62, p.y) : 0.0;
   float chin = head ? smoothstep(0.34, 0.20, p.z) * 0.0 + smoothstep(0.10, -0.03, p.y + w * 0.05) * smoothstep(0.16, 0.34, p.z) * smoothstep(0.50, 0.34, abs(p.x)) : 0.0;
   float tux = max(max(bib, belly), max(chin, socks));
@@ -110,7 +111,7 @@ vec3 coat(vec3 p, int part, int pat, int wt, int tip){
   float wob = (noise(p * 3.0 + sd * 5.0) - 0.5) * 1.1;
   float muz = head ? smoothstep(0.30, 0.10, length((p - vec3(0.0, 0.03, 0.52)) * vec3(1.0, 1.5, 0.9))) : 0.0;
   float chin = head ? smoothstep(0.03, -0.14, p.y) * smoothstep(0.12, 0.40, p.z) : 0.0;
-  float chest = body ? smoothstep(0.0, 0.25, p.z) * smoothstep(0.08, -0.22, p.y) : 0.0;
+  float chest = body ? smoothstep(0.0, 0.25, p.z) * smoothstep(0.08, -0.22, p.y) * smoothstep(0.46, 0.26, abs(p.x) + max(p.y + 0.14, 0.0) * 1.2) : 0.0; // v39: 首の下ですぼめる（首輪の境目に見えないように）
   float belly = body ? smoothstep(-0.34, -0.60, p.y) : 0.0;
   float light = max(max(muz, chin * 0.9), max(chest * 0.8, belly * 0.8));
   float upper = smoothstep(-0.25, 0.45, p.y);
@@ -162,12 +163,12 @@ vec3 coat(vec3 p, int part, int pat, int wt, int tip){
   }
   else if (pat == 6) { // バイカラー
     float wamt = am;
-    float yb = mix(-0.55, 0.12, wamt);
+    float yb = mix(-0.55, -0.16, wamt); // v39: 白を首の高さまで上げない（首輪の境目に見える）
     float warp = (noise(p * 3.0 + sd * 7.0) - 0.5) * 0.22;
     float cm = 1.0;
     if (body) {
       cm = smoothstep(yb - 0.07, yb + 0.07, p.y + warp);
-      cm *= 1.0 - smoothstep(0.08, 0.34, p.z) * smoothstep(0.20, -0.12, p.y) * wamt;
+      cm *= 1.0 - smoothstep(0.08, 0.34, p.z) * smoothstep(0.20, -0.12, p.y) * smoothstep(0.44, 0.24, abs(p.x) + max(p.y + 0.12, 0.0) * 1.3) * wamt;
     } else if (head) {
       float blaze = smoothstep(0.14, 0.085, abs(p.x) + warp * 0.2) * smoothstep(0.12, 0.34, p.z) * smoothstep(0.78, 0.55, p.y);
       float lowf = smoothstep(0.08 + 0.25 * (wamt - 0.3), -0.02 + 0.25 * (wamt - 0.3), p.y + warp * 0.2) * smoothstep(0.10, 0.40, p.z);
@@ -238,7 +239,7 @@ vec3 coat(vec3 p, int part, int pat, int wt, int tip){
   else if (pat == 20) { // パンダ
     col = C3;
     float eyeP = head ? ell(vec3(abs(p.x), p.y, p.z), vec3(0.20, 0.21, 0.6), vec3(0.15, 0.125, 0.5), 0.35) * smoothstep(0.3, 0.45, p.z) : 0.0;
-    float band = body ? smoothstep(0.08, -0.04, p.y) * smoothstep(-0.34, -0.22, p.y) : 0.0;
+    float band = body ? ell(p, vec3(0.0, -0.08, -0.34), vec3(0.62, 0.30, 0.36), 0.5) : 0.0; // v39: 首まわりの帯（首輪に見える）→せなかのくら形に
     float legs = paw ? 1.0 : 0.0;
     float nose = head ? ell(p, vec3(0.0, 0.05, 0.72), vec3(0.09, 0.07, 0.2), 0.5) : 0.0;
     float m = max(max(eyeP * 0.0, band), max(legs, max(ear ? 1.0 : 0.0, nose * 0.0))); // v39: 目のまわりの黒は気持ち悪いので無し
@@ -460,7 +461,7 @@ vec3 coat(vec3 p, int part, int pat, int wt, int tip){
     float bw = body ? smoothstep(0.0, 0.28, p.z) * smoothstep(0.30, -0.02, abs(p.x)) * smoothstep(0.10, -0.06, p.y) + belly * 0.5 : 0.0;
     col = mix(col, C3, max(faceW, bw));
     col = mix(col, C2, cheekP * 0.9);
-    if (body) col = mix(col, C2, smoothstep(0.1, -0.1, p.y) * smoothstep(-0.15, -0.0, p.y) * bw * 0.3);
+    // v39: 胸の横帯（首輪に見える）は無し
     if (paw) col = C2;
     if (ear) col = C1;
   }
