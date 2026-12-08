@@ -240,7 +240,7 @@ export function makeCatGeometry(lod = 'hi') {
     add(new THREE.SphereGeometry(0.12, B.iew, B.ieh), 2, (g) => sculptEar(g, s, true));
   }
   add(bendTail(new THREE.CylinderGeometry(0.045, 0.115, 0.95, B.tw, B.th), 0.52), 3, (g) => g.translate(0, 0.475, 0).rotateX(-0.58).translate(0, -0.48, -0.48));
-  add(new THREE.SphereGeometry(0.10, B.tp[0], B.tp[1]), 3, (g) => g.translate(0.08, -0.38, -1.14));
+  add(new THREE.SphereGeometry(0.068, B.tp[0], B.tp[1]), 3, (g) => g.translate(0.112, 0.024, -1.425)); // v39: しっぽの先の玉がしっぽから離れて宙に浮いていたのを、しっぽの先端にくっつける
   const paws = [[-0.28, 0.34], [0.28, 0.34], [-0.32, -0.24], [0.32, -0.24]];
   for (const [x, z] of paws) {
     const lean = z > 0 ? 0.12 : -0.08;
@@ -412,10 +412,12 @@ void main(){
     // carangiform: traveling wave, amplitude small at the head and rising toward the tail (≈ second-degree envelope).
     // Turns add a C-shaped bend in the posterior body. Pectoral paws paddle when hovering or steering.
     {
+      // v39: 体のうねりが大きすぎて「いもむし」に見えたので、振幅に上限をつけて体は控えめ、しっぽで泳ぐ
       float wt = smoothstep(0.55, -1.15, p.z);
+      float wa = min(aWig.y, 0.16), wb = clamp(aWig.z, -0.18, 0.18);
       float wave = sin(aWig.x - p.z * 2.85);
-      p.x += aWig.y * wave * (0.06 + 1.55 * wt * wt) + aWig.z * wt * wt * 1.25;
-      if (part > 2.5 && part < 3.5) p.x += aWig.y * 0.85 * sin(aWig.x - p.z * 2.85 - 0.85);
+      p.x += wa * wave * (0.05 + 0.95 * wt * wt) + wb * wt * wt * 1.0;
+      if (part > 2.5 && part < 3.5) p.x += wa * 0.75 * sin(aWig.x - p.z * 2.85 - 0.85);
       if (part > 3.5 && part < 4.5 && p.z > 0.05) {
         float padd = max(smoothstep(0.20, 0.06, aWig.y), smoothstep(0.04, 0.14, abs(aWig.z)));
         p.y += sin(aWig.x * 1.2 + sign(p.x) * 1.35) * 0.07 * padd;
@@ -428,54 +430,54 @@ void main(){
     bool headish = (part > 0.5 && part < 2.5) || (part > 4.5 && part < 5.5) || part > 7.5;
     bool tail = part > 2.5 && part < 3.5, ears = part > 1.5 && part < 2.5, paws = part > 3.5 && part < 4.5;
     vec3 hp = vec3(0.0, -0.15, 0.0), tp = vec3(0.0, -0.5, -0.5);
-    if (m == 1 && tail) { vec3 q = p - tp; q.xy = rot(sin(t * 9.0) * 0.6) * q.xy; p = tp + q; }
-    if (m == 2 && tail) { vec3 q = p - tp; q.xz = rot(t * 4.0) * q.xz; p = tp + q; }
+    if (m == 1 && tail) { vec3 q = p - tp; q.xy = rot(sin(t * 5.0) * 0.45) * q.xy; p = tp + q; } // v39: ゆっくりめ
+    if (m == 2 && tail) { vec3 q = p - tp; q.xz = rot(sin(t * 2.2) * 0.7) * q.xz; q.xy = rot(cos(t * 2.2) * 0.3) * q.xy; p = tp + q; } // v39: 体を貫いて一周していたのを、ゆるい円を描くゆれに
     if (m == 3 && ears) { float a = max(0.0, sin(t * 3.0)) * 0.5 * sign(p.x); vec3 b = vec3(sign(p.x) * 0.36, 0.64, 0.0); vec3 q = p - b; q.xy = rot(-a) * q.xy; p = b + q; }
     if (m == 4 && headish) { vec3 q = p - hp; q.xy = rot(sin(t * 1.5) * 0.3) * q.xy; n.xy = rot(sin(t * 1.5) * 0.3) * n.xy; p = hp + q; }
-    if (m == 5 && headish) { vec3 q = p - hp; q.xz = rot(sin(t * 10.0) * 0.35) * q.xz; p = hp + q; }
+    if (m == 5 && headish) { vec3 q = p - hp; q.xz = rot(sin(t * 5.0) * 0.22) * q.xz; p = hp + q; } // v39: はやすぎる首ふりを穏やかに
     if (m == 6 && headish) { vec3 q = p - hp; q.yz = rot(sin(t * 5.0) * 0.25) * q.yz; p = hp + q; }
-    if (m == 7 && paws) { p.y += sin(t * 18.0 + p.x * 9.0 + p.z * 7.0) * 0.12; p.x += cos(t * 18.0 + p.z * 9.0) * 0.06; }
+    if (m == 7 && paws) { float ph = sign(p.x) * 1.57 + sign(p.z) * 3.14; p.y += sin(t * 9.0 + ph) * 0.09; p.z += cos(t * 9.0 + ph) * 0.04; } // v39: 頂点ごとに位相がずれて足がぐにゃぐにゃ→足ごとに一体で動かす
     if (m == 8) p.y += abs(sin(t * 4.0)) * 0.18;
-    if (m == 9) { float s = sin(t * 5.0) * 0.12; p.y *= 1.0 - s; p.xz *= 1.0 + s * 0.6; }
-    if (m == 10) { p.xy = rot(sin(t * 6.0 + p.y * 2.0) * 0.18) * p.xy; }
-    if (m == 11) { p.xz = rot(t * 3.0) * p.xz; n.xz = rot(t * 3.0) * n.xz; }
+    if (m == 9) { float s = sin(t * 3.2) * 0.08; p.y *= 1.0 - s; p.xz *= 1.0 + s * 0.5; }
+    if (m == 10) { p.xy = rot(sin(t * 3.0) * 0.12) * p.xy; n.xy = rot(sin(t * 3.0) * 0.12) * n.xy; } // v39: 体がねじれる（いもむし風）のをやめて全体でゆらり
+    if (m == 11) { float a = sin(t * 1.6) * 0.6; p.xz = rot(a) * p.xz; n.xz = rot(a) * n.xz; } // v39: 回り続ける→左右にふりむく
     if (m == 12) { float s = max(0.0, sin(t * 1.6)) * 0.22; p.y *= 1.0 + s; p.xz *= 1.0 - s * 0.35; }
     if (m == 13) { float s = 0.5 + 0.5 * sin(t * 1.2); p *= 1.0 - s * 0.12; if (headish) p.y -= s * 0.12; if (tail) { vec3 q = p - tp; q.xz = rot(s * 1.6) * q.xz; p = tp + q; } }
     if (m == 14 && headish) { float s = max(0.0, sin(t * 1.3)); vec3 q = p - hp; q.yz = rot(-s * 0.45) * q.yz; p = hp + q * (1.0 + s * 0.06); }
-    if (m == 15) { p.x += sin(t * 8.0 + p.y * 5.0) * 0.06; p.z += cos(t * 7.0 + p.y * 4.0) * 0.05; }
-    if (m == 16) { p.x += sin(t * 60.0) * 0.025; p.y += cos(t * 53.0) * 0.02; }
-    if (m == 17) { p.x += sin(t * 5.0) * 0.12; p.y += abs(cos(t * 5.0)) * 0.1; p.xy = rot(sin(t * 5.0) * 0.15) * p.xy; }
+    if (m == 15) { float s = sin(t * 4.0) * 0.05; p.y *= 1.0 + s; p.xz *= 1.0 - s * 0.5; } // v39: ぐにゃぐにゃ波打つ→ぷるんと上下
+    if (m == 16) { p.x += sin(t * 7.0) * 0.015; p.y += sin(t * 14.0) * 0.008; } // v39: 痙攣のような高速振動→ゆっくり小さく
+    if (m == 17) { p.x += sin(t * 3.5) * 0.10; p.y += (0.5 - 0.5 * cos(t * 7.0)) * 0.07; p.xy = rot(sin(t * 3.5) * 0.12) * p.xy; }
     if (m == 18 && paws && p.z > 0.0) p.y += max(0.0, sin(t * 7.0 + sign(p.x) * 1.57)) * 0.16;
-    if (m == 19 && tail) { vec3 q = p - tp; q.xz = rot(t * 22.0) * q.xz; p = tp + q; }
+    if (m == 19 && tail) { vec3 q = p - tp; q.xz = rot(sin(t * 4.0) * 0.55) * q.xz; p = tp + q; } // v39: 高速回転（体にめりこむ）→大きくふりふり
     if (m == 20 && headish) { p.y += sin(t * 6.0) * 0.06; p.x += sin(t * 3.0) * 0.05; }
     if (m == 21) { p.yz = rot(sin(t * 2.0) * 0.6) * p.yz; n.yz = rot(sin(t * 2.0) * 0.6) * n.yz; }
     if (m == 22) p *= 1.0 + (0.5 + 0.5 * sin(t * 2.5)) * 0.14;
     if (m == 23 && ears) { vec3 b = vec3(sign(p.x) * 0.36, 0.64, 0.0); vec3 q = p - b; q.xy = rot(sign(p.x) * (0.9 + 0.2 * sin(t * 2.0))) * q.xy; p = b + q; }
     if (m == 24) { if (paws) p.y += 0.16; p.y *= 0.9; p.xz *= 1.05; }
-    if (m == 25 && paws && p.x > 0.0 && p.z > 0.0) { p.y += 0.45 + sin(t * 8.0) * 0.15; p.x += 0.12; }
+    if (m == 25 && paws && p.x > 0.0 && p.z > 0.0) { p.y += 0.45 + sin(t * 5.0) * 0.13; p.x += 0.12; }
     if (m == 26) { p.xy = rot(sin(t * 1.4) * 0.22) * p.xy; n.xy = rot(sin(t * 1.4) * 0.22) * n.xy; }
     if (m == 27) { float h = max(0.0, sin(t * 6.0)); p.y += h * h * 0.3; p.y *= 1.0 - (1.0 - h) * 0.08; }
     if (m == 28) { if (tail) { vec3 q = p - tp; q.xy = rot(sin(t * 7.0) * 0.5) * q.xy; p = tp + q; } if (ears) p.y += sin(t * 9.0) * 0.04; }
     if (m == 29) { float b = pow(max(0.0, sin(t * 7.0)), 8.0); p *= 1.0 + b * 0.1; }
-    if (m == 50 && paws && p.z > 0.0) { float ph = p.x > 0.0 ? 0.0 : 3.1416; p.x += cos(t * 9.0 + ph) * 0.13; p.y += sin(t * 9.0 + ph) * 0.07; } // りょうてまねき
+    if (m == 50 && paws && p.z > 0.0) { float ph = p.x > 0.0 ? 0.0 : 3.1416; p.x += cos(t * 5.5 + ph) * 0.11; p.y += sin(t * 5.5 + ph) * 0.06; } // りょうてまねき
     if (m == 51 && headish) { float s = pow(0.5 + 0.5 * sin(t * 3.4), 2.0); vec3 q = p - hp; q.xy *= 1.0 + 0.15 * s; q.z *= 1.0 + 0.06 * s; p = hp + q; } // ほっぺぷくー
     if (m == 53 && ears && p.x > 0.0) { float a = pow(max(0.0, sin(t * 7.0)), 4.0) * 0.85; vec3 b = vec3(sign(p.x) * 0.36, 0.64, 0.0); vec3 q = p - b; q.xy = rot(-a) * q.xy; p = b + q; } // かたみみピクッ
     if (m == 0) { float s = sin(t * 2.0) * 0.03; p.y *= 1.0 + s; p.xz *= 1.0 - s * 0.5; }
     // --- swim motions (30+) ---
-    if (m == 30) { if (paws) { p.y += sin(t * 16.0 + sign(p.x) * 1.6) * 0.16; p.z += cos(t * 16.0 + p.x) * 0.08; } p.y += sin(t * 8.0) * 0.04; } // 犬かき
+    if (m == 30) { if (paws) { float ph = sign(p.x) * 1.6 + sign(p.z) * 3.1416; p.y += sin(t * 9.0 + ph) * 0.12; p.z += cos(t * 9.0 + ph) * 0.06; } p.y += sin(t * 4.5) * 0.03; } // v39: ゆっくり // 犬かき
     if (m == 31) { p.yz = rot(1.15 + sin(t * 1.4) * 0.08) * p.yz; n.yz = rot(1.15) * n.yz; p.y += sin(t * 2.0) * 0.05; } // あおむけ
     if (m == 32 && headish) { vec3 q = p - hp; q.yz = rot(-0.5 + sin(t * 3.0) * 0.2) * q.yz; p = hp + q; p.xz *= 0.92; p.y *= 1.08; } // ダイビング
-    if (m == 33 && headish) { p.x *= 1.0 + max(0.0, sin(t * 6.0)) * 0.12; } // あわふき
-    if (m == 34 && paws) { p.y += abs(sin(t * 18.0 + sign(p.x))) * 0.2; p.x += sin(t * 18.0) * 0.08; } // ばしゃばしゃ
+    if (m == 33 && headish) { float s = 0.5 - 0.5 * cos(t * 3.0); vec3 q = p - hp; q.xy *= 1.0 + 0.05 * s; p = hp + q; } // v39: 頭が横にのびる→ほんのりふくらむ // あわふき
+    if (m == 34 && paws) { float ph = sign(p.x) * 1.57 + sign(p.z) * 3.1416; p.y += (0.5 - 0.5 * cos(t * 9.0 + ph)) * 0.13; } // v39: じたばた高速→やさしいぱしゃぱしゃ // ばしゃばしゃ
     if (m == 35) { p.xz = rot(t * 5.0) * p.xz; n.xz = rot(t * 5.0) * n.xz; } // 水中スピン
-    if (m == 36) { p.x += sin(t * 28.0) * 0.05; p.y += cos(t * 26.0) * 0.04; if (ears) p.y += sin(t * 20.0) * 0.05; } // ふるふる
-    if (m == 37 && paws) { float k = max(0.0, sin(t * 7.0)); p.x += sign(p.x) * k * 0.16; p.z += (1.0 - k) * 0.1; p.y += k * 0.08; } // 平泳ぎ
+    if (m == 36) { if (ears) { vec3 b = vec3(sign(p.x) * 0.36, 0.64, 0.0); vec3 q = p - b; q.xy = rot(sign(p.x) * sin(t * 4.0) * 0.15) * q.xy; p = b + q; } p.y += sin(t * 2.0) * 0.02; } // v39: 全身ガタガタ振動（けいれん風）→耳だけふるふる // ふるふる
+    if (m == 37 && paws) { float k = 0.5 - 0.5 * cos(t * 4.5); p.x += sign(p.x) * k * 0.13; p.z += (1.0 - k) * 0.08; p.y += k * 0.06; } // v39: カクッと折れる→なめらか // 平泳ぎ
     if (m == 38) { p.y += sin(t * 1.6) * 0.03; p.xz *= 1.0 + sin(t * 1.6) * 0.04; p.y *= 1.0 - sin(t * 1.6) * 0.04; } // 滑空
     if (m == 39) { p.xz = rot(t * 3.2) * p.xz; n.xz = rot(t * 3.2) * n.xz; p.yz = rot(sin(t * 1.2) * 0.4) * p.yz; } // ロール
     if (m == 40) { p.xy = rot(sin(t * 2.0) * 0.2) * p.xy; n.xy = rot(sin(t * 2.0) * 0.2) * n.xy; if (paws) p.y += sin(t * 10.0 + p.x) * 0.08; } // 壁沿い
     if (m == 41) { float h = max(0.0, sin(t * 4.0)); p.y += h * h * 0.28; p.xz *= 1.0 - h * 0.08; } // 急浮上
     if (m == 42) { float s = max(0.0, sin(t * 2.2)); p *= 1.0 - s * 0.14; if (headish) { vec3 q = p - hp; q.yz = rot(-s * 0.5) * q.yz; p = hp + q; } } // もぐり
-    if (m == 43 && paws) { p.y += sin(t * 14.0 + p.z * 4.0) * 0.14; p.z += cos(t * 14.0) * 0.09; } // キック
+    if (m == 43 && paws) { float ph = sign(p.x) * 3.1416 + sign(p.z) * 1.57; p.y += sin(t * 8.0 + ph) * 0.10; p.z += cos(t * 8.0 + ph) * 0.06; } // v39: 足が伸び縮み→足ごと一体で // キック
     if (m == 44) { p.y += sin(t * 1.8) * 0.07; p.x += sin(t * 1.1) * 0.04; p.xz *= 1.0 + sin(t * 2.0) * 0.03; } // 浮遊
     if (m == 45) { p.xz = rot(t * 2.4) * p.xz; n.xz = rot(t * 2.4) * n.xz; p.y += sin(t * 2.4) * 0.1; } // らせん
     if (m == 46) { float d = pow(max(0.0, sin(t * 5.0)), 4.0); p.z += d * 0.18; p.xz *= 1.0 - d * 0.08; } // ダッシュ

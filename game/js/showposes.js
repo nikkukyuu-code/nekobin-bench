@@ -16,12 +16,12 @@ export const SHOW_POSES = [
   { id: 'twirl', dur: 1.7, key: 0.62, // くるりん：正面を向いたまま一回転して、ウインク
     look: [[0, 0, 0, 8], [1.05, 8, 1, 8]], pops: [[1.1, '✨']],
     fn(u, o) { const s = sm(u, 0.2, 1.0); o.yaw = TAU * s; o.oy = 0.2 * arc(u, 0.2, 1.0); o.sy = 1 + 0.06 * arc(u, 0.2, 1.0); } },
-  { id: 'pirouette', dur: 2.2, key: 0.9, // ピルエット：ばんざいで2回転（バレリーナ）
+  { id: 'pirouette', dur: 2.2, key: 0.9, // ピルエット：ばんざいでゆっくり1回転（v39: 2回転は速すぎて目が回るので1回転に）
     look: [[0, 7, 0, 1], [1.5, 0, 0, 8]], pops: [[1.5, '✨']],
-    fn(u, o) { const s = sm(u, 0.15, 1.45); o.yaw = 2 * TAU * s; const e = env(u, 0.1, 0.4, 1.2, 1.6); o.oy = 0.14 * e; o.sy = 1 + 0.08 * e; o.sx = 1 - 0.04 * e; o.sz = o.sx; } },
-  { id: 'barrel', dur: 1.5, key: 0.52, // バレルロール：ひこうきポーズで1回転（すぐ戻る）
-    look: [[0, 0, 0, 22], [0.28, 3, 0, 22], [1.0, 0, 0, 8]], pops: [[1.05, '♪']],
-    fn(u, o, sg) { o.roll = -sg * TAU * sm(u, 0.28, 0.88); o.oy = 0.16 * arc(u, 0.28, 0.88); } },
+    fn(u, o) { const s = sm(u, 0.15, 1.45); o.yaw = TAU * s; const e = env(u, 0.1, 0.4, 1.2, 1.6); o.oy = 0.14 * e; o.sy = 1 + 0.08 * e; o.sx = 1 - 0.04 * e; o.sz = o.sx; } },
+  { id: 'glide', dur: 2.2, key: 0.7, // ひこうきすいー：ひこうきポーズで左右にかたむいて滑空（v39: さかさまになるバレルロールの代わり）
+    look: [[0, 0, 0, 22], [0.3, 7, 0, 22], [1.8, 0, 0, 8]], pops: [[0.8, '♪']],
+    fn(u, o, sg) { const e = env(u, 0.1, 0.4, 1.6, 2.0), a = TAU * u / 1.5; o.roll = -sg * 0.35 * Math.sin(a) * e; o.yaw = sg * 0.3 * Math.sin(a) * e; o.ox = 0.1 * sg * Math.sin(a) * e; o.oy = 0.1 * e + 0.03 * Math.sin(2 * a) * e; } },
   { id: 'wiggle', dur: 2.4, key: 0.55, // ふりふりダンス：おしりをふって左右にゆれる
     look: [[0, 7, 17, 8]], pops: [[0.4, '♪'], [1.4, '♪']],
     fn(u, o) { const e = env(u, 0, 0.25, 2.0, 2.4), a = TAU * 2.2 * u; o.roll = 0.3 * Math.sin(a) * e; o.ox = 0.1 * Math.sin(a * 0.5) * e; o.oy = 0.05 * Math.abs(Math.sin(a)) * e; o.yaw = 0.28 * Math.sin(a * 0.5) * e; } },
@@ -57,7 +57,7 @@ export const SHOW_POSES = [
     fn(u, o) { o.pitch = 0.2 * env(u, 0.25, 0.75, 0.95, 1.4); o.roll = 0.1 * env(u, 0.25, 0.75, 1.0, 1.6); o.oy = 0.08 * arc(u, 0.95, 1.3); } },
   { id: 'sneeze', dur: 1.9, key: 0.98, // くしゃみ：すうー…はっくしょん！
     look: [[0, 2, 0, 8], [0.85, 3, 0, 8], [1.4, 11, 0, 8]], pops: [[0.95, '💦']],
-    fn(u, o, sg) { const w = env(u, 0.15, 0.8, 0.82, 0.88); o.pitch = -0.3 * w + 0.4 * env(u, 0.82, 0.92, 0.97, 1.3); o.sx = o.sz = 1 + 0.07 * w - 0.05 * env(u, 0.85, 0.92, 0.95, 1.2); o.sy = 1 + 0.05 * w - 0.12 * env(u, 0.85, 0.92, 0.95, 1.2); if (u > 0.9 && u < 1.25) o.ox = 0.03 * sg * Math.sin(u * 70); } },
+    fn(u, o, sg) { const w = env(u, 0.15, 0.8, 0.82, 0.88); o.pitch = -0.3 * w + 0.4 * env(u, 0.82, 0.92, 0.97, 1.3); o.sx = o.sz = 1 + 0.07 * w - 0.05 * env(u, 0.85, 0.92, 0.95, 1.2); o.sy = 1 + 0.05 * w - 0.12 * env(u, 0.85, 0.92, 0.95, 1.2); o.ox = 0.03 * sg * env(u, 0.88, 0.98, 1.05, 1.35); } }, // v39: ガタガタ揺れ（けいれん風）を、ふわっと一回よろけるだけに
   { id: 'yawn', dur: 2.6, key: 1.0, // あくびのび：ふわぁ〜っと、のびー
     look: [[0, 0, 12, 7], [0.3, 18, 12, 7], [1.9, 1, 0, 8], [2.3, 0, 0, 8]], pops: [[2.0, '💤']],
     fn(u, o) { const e = env(u, 0.2, 1.0, 1.7, 2.2); o.pitch = -0.2 * e; o.sy = 1 + 0.05 * e; } },
@@ -69,16 +69,16 @@ export const SHOW_POSES = [
     fn(u, o) { const e = env(u, 0, 0.25, 2.1, 2.4); o.oy = -0.035 * Math.abs(Math.sin(u * 3.5)) * e; o.roll = 0.04 * Math.sin(u * 3.5) * e; } },
   { id: 'tailchase', dur: 2.6, key: 1.2, // しっぽおいかけ：ぐるぐる自分のしっぽを追いかける
     look: [[0, 13, 2, 8], [2.0, 0, 1, 8]], pops: [[1.0, '💫']],
-    fn(u, o, sg) { const s = sm(u, 0.2, 2.0); o.yaw = sg * 2 * TAU * s; const e = env(u, 0.15, 0.5, 1.7, 2.1); o.roll = -sg * 0.3 * e; o.pitch = 0.16 * e; o.ox = 0.1 * Math.sin(o.yaw) * e; o.oy = 0.03 * Math.sin(u * 9) * e; } },
+    fn(u, o, sg) { const s = sm(u, 0.2, 2.0); o.yaw = sg * 1.5 * TAU * s; const e = env(u, 0.15, 0.5, 1.7, 2.1); o.roll = -sg * 0.15 * e; o.pitch = 0.08 * e; o.ox = 0.08 * Math.sin(o.yaw) * e; o.oy = 0.03 * Math.abs(Math.sin(u * 4)) * e; } }, // v39: 回転をゆるめ、上下の小刻みも減らす
   { id: 'spindoya', dur: 2.2, key: 1.4, // くるりドヤ：くるっと回って、ドヤ顔でビシッ
     look: [[0, 0, 0, 8], [0.75, 4, 28, 12]], pops: [[0.85, '✨'], [0.95, '✨']],
-    fn(u, o, sg) { o.yaw = sg * TAU * sm(u, 0.1, 0.72); o.oy = 0.12 * arc(u, 0.1, 0.72) + 0.04 * env(u, 0.75, 0.9, 1.7, 2.1); o.pitch = -0.12 * env(u, 0.75, 0.95, 1.8, 2.2); const p = env(u, 0.75, 0.82, 0.95, 1.1); o.sx = o.sy = o.sz = 1 + 0.07 * p; } },
+    fn(u, o, sg) { o.yaw = sg * TAU * sm(u, 0.05, 0.75); o.oy = 0.12 * arc(u, 0.05, 0.75) + 0.04 * env(u, 0.75, 0.9, 1.7, 2.1); o.pitch = -0.12 * env(u, 0.75, 0.95, 1.8, 2.2); const p = env(u, 0.75, 0.82, 0.95, 1.1); o.sx = o.sy = o.sz = 1 + 0.07 * p; } },
   { id: 'fig8', dur: 2.6, key: 0.65, // 8の字およぎ：魚みたいに8の字にすいすい
     look: [[0, 33, 1, 8]], pops: [[1.3, '♪']],
     fn(u, o) { const e = env(u, 0, 0.35, 2.2, 2.6), a = TAU * u / 2.1; o.ox = 0.17 * Math.sin(a) * e; o.oy = 0.09 * Math.sin(2 * a) * e; o.yaw = 0.4 * Math.cos(a) * e; o.roll = -0.2 * Math.cos(a) * e; } },
-  { id: 'somer', dur: 1.7, key: 0.58, // でんぐり返し：まるまって前まわり（すぐ立つ）
-    look: [[0, 0, 0, 8], [0.3, 3, 0, 21], [0.98, 0, 0, 8]], pops: [[1.05, '✨']],
-    fn(u, o) { const s = sm(u, 0.3, 0.95); o.pitch = TAU * s; o.oy = 0.2 * arc(u, 0.3, 0.95); const l = env(u, 0.92, 1.0, 1.0, 1.2); o.sy = 1 - 0.12 * l; o.sx = o.sz = 1 + 0.06 * l; } },
+  { id: 'curlbounce', dur: 2.0, key: 0.6, // まるまりころん：まんまるになって、ぽよんと2回はずむ（v39: さかさまになるでんぐり返しの代わり）
+    look: [[0, 0, 0, 8], [0.25, 12, 0, 21], [1.5, 0, 0, 8]], pops: [[0.6, '✨']],
+    fn(u, o, sg) { const e = env(u, 0.15, 0.35, 1.3, 1.6); const h = Math.max(arc(u, 0.35, 0.8), 0.6 * arc(u, 0.8, 1.2)); o.oy = 0.22 * h * e; o.roll = sg * 0.12 * Math.sin(TAU * u / 0.9) * e; const sq = (1 - h) * e; o.sy = 1 + 0.06 * h - 0.06 * sq; o.sx = o.sz = 1 / Math.sqrt(o.sy); } },
   { id: 'shy', dur: 2.6, key: 0.85, // はずかしチラ見：くるっと恥ずかしがって、そっとチラ見
     look: [[0, 0, 0, 8], [0.2, 24, 0, 13], [1.3, 6, 0, 8], [2.0, 0, 0, 8]], pops: [[1.35, '♡']],
     fn(u, o, sg) { const away = env(u, 0.15, 0.6, 1.1, 1.5); const peek = env(u, 1.0, 1.35, 1.9, 2.3); o.yaw = sg * (1.05 * away + 0.5 * peek); o.roll = -sg * 0.1 * peek; o.pitch = 0.1 * away; o.sx = o.sy = o.sz = 1 - 0.04 * away; } },
@@ -93,7 +93,7 @@ export const SHOW_POSES = [
     fn(u, o) { const e = env(u, 0.05, 0.4, 1.7, 2.0); o.sy = 1 + 0.08 * e; o.sx = o.sz = 1 - 0.03 * e; o.oy = 0.08 * e + 0.06 * Math.abs(Math.sin(u * 5)) * e; } },
   { id: 'purr', dur: 2.6, key: 1.0, // ごろごろ：あごをのせてぶるぶる、のどをならす
     look: [[0, 12, 16, 9], [1.4, 22, 16, 9]], pops: [[0.6, '♡'], [1.6, '♡']],
-    fn(u, o) { const e = env(u, 0, 0.4, 2.2, 2.6); o.sy = 1 + 0.02 * Math.sin(u * 22) * e; o.oy = -0.03 * e; } },
+    fn(u, o) { const e = env(u, 0, 0.4, 2.2, 2.6); o.sy = 1 + 0.015 * Math.sin(u * 7) * e; o.oy = -0.03 * e; } }, // v39: 細かい振動をゆっくりに
   { id: 'earflick', dur: 2.2, key: 0.7, // みみピクッ：かたほうの耳だけピクピク
     look: [[0, 10, 53, 8], [0.4, 2, 53, 8], [1.2, 10, 53, 8]], pops: [],
     fn(u, o, sg) { const e = env(u, 0.2, 0.6, 1.6, 2.0); o.yaw = sg * 0.28 * e; o.roll = sg * 0.07 * e; o.pitch = -0.04 * e; } },
@@ -111,7 +111,7 @@ const LANGS = ['ja', 'en', 'zh-Hans', 'zh-Hant', 'ko', 'es', 'pt', 'fr', 'de', '
 const NAMES = [
   ['くるりん', 'Twirl', '转圈圈', '轉圈圈', '빙글빙글', 'Giro', 'Giro', 'Tourbillon', 'Drehung', 'Giravolta', 'Вертушка', 'Berputar', 'หมุนติ้ว', 'Xoay vòng', 'Fırıl fırıl', 'دوران', 'गोल-गोल'],
   ['ピルエット', 'Pirouette', '芭蕾旋转', '芭蕾旋轉', '피루엣', 'Pirueta', 'Pirueta', 'Pirouette', 'Pirouette', 'Piroetta', 'Пируэт', 'Piruet', 'ปีรูเอต', 'Xoay ba lê', 'Piruet', 'دوران الباليه', 'पिरोएट'],
-  ['バレルロール', 'Barrel roll', '空中翻滚', '空中翻滾', '배럴 롤', 'Giro lateral', 'Rolamento', 'Tonneau', 'Fassrolle', 'Rollio', 'Бочка', 'Guling udara', 'ม้วนตัว', 'Lăn tròn', 'Yuvarlanma', 'دحرجة', 'बैरल रोल'],
+  ['ひこうきすいー', 'Airplane glide', '飞机滑翔', '飛機滑翔', '비행기 활공', 'Planeo de avión', 'Voo de aviãozinho', 'Vol plané', 'Flugzeug-Gleiten', 'Planata ad aereo', 'Самолётик', 'Meluncur pesawat', 'เครื่องบินร่อน', 'Lượn máy bay', 'Uçak süzülüşü', 'انزلاق الطائرة', 'हवाई जहाज़ उड़ान'],
   ['ふりふりダンス', 'Wiggle dance', '扭扭舞', '扭扭舞', '흔들흔들 춤', 'Baile meneo', 'Dança remelexo', 'Danse déhanchée', 'Wackeltanz', 'Danza dondolante', 'Танец-виляние', 'Goyang dansa', 'เต้นส่ายก้น', 'Nhảy lắc lư', 'Sallanma dansı', 'رقصة التمايل', 'मटकने वाला डांस'],
   ['ぴょんぴょん', 'Bunny hops', '蹦蹦跳跳', '蹦蹦跳跳', '깡충깡충', 'Saltitos', 'Pulinhos', 'Petits bonds', 'Häschenhüpfer', 'Saltelli', 'Прыг-скок', 'Lompat-lompat', 'กระโดดโลดเต้น', 'Nhảy tưng tưng', 'Hoplayış', 'قفزات', 'उछल-कूद'],
   ['いないいないばあ', 'Peekaboo', '躲猫猫', '躲貓貓', '까꿍', 'Cucú', 'Achou', 'Coucou !', 'Kuckuck', 'Cucù', 'Ку-ку', 'Cilukba', 'จ๊ะเอ๋', 'Ú òa', 'Ce-ee', 'بوو', 'कू-कू'],
@@ -130,7 +130,7 @@ const NAMES = [
   ['しっぽおいかけ', 'Tail chase', '追尾巴', '追尾巴', '꼬리잡기', 'Persigue su cola', 'Perseguir o rabo', 'Chasse la queue', 'Schwanzjagd', 'Insegue la coda', 'Ловит хвост', 'Kejar ekor', 'ไล่จับหาง', 'Đuổi theo đuôi', 'Kuyruk kovalama', 'مطاردة الذيل', 'पूँछ का पीछा'],
   ['くるりドヤ', 'Spin & ta-da', '旋转得意', '旋轉得意', '빙글 뽐내기', 'Giro y ¡tachán!', 'Giro e tchan', 'Tour & ta-da', 'Dreh & Tada', 'Giro e ta-da', 'Вертушка и та-дам', 'Putar & ta-da', 'หมุนแล้วอวด', 'Xoay & khoe', 'Dön ve gösteriş', 'دوران وتباهٍ', 'घूमो और ठाठ'],
   ['8の字およぎ', 'Figure-8 swim', '8字游', '8字游', '8자 헤엄', 'Nado en 8', 'Nado em 8', 'Nage en 8', 'Achter-Schwimmen', 'Nuoto a 8', 'Плавание восьмёркой', 'Renang angka 8', 'ว่ายเลข 8', 'Bơi số 8', '8 çizerek yüzme', 'سباحة على شكل 8', '8 की तैराकी'],
-  ['でんぐり返し', 'Somersault', '翻跟头', '翻跟頭', '앞구르기', 'Voltereta', 'Cambalhota', 'Roulade', 'Purzelbaum', 'Capriola', 'Кувырок', 'Jungkir balik', 'ตีลังกา', 'Lộn nhào', 'Takla', 'شقلبة', 'कलाबाज़ी'],
+  ['まるまりころん', 'Curl-up bounce', '缩成一团蹦蹦', '縮成一團蹦蹦', '동글동글 통통', 'Bolita saltarina', 'Bolinha saltitante', 'Boule rebondissante', 'Kugel-Hüpfer', 'Pallina rimbalzante', 'Клубочек-прыгун', 'Bola memantul', 'ม้วนกลมเด้งดึ๋ง', 'Cuộn tròn nảy nảy', 'Top olup zıplama', 'كرة تقفز', 'गोल-मटोल उछाल'],
   ['はずかしチラ見', 'Shy peek', '害羞偷看', '害羞偷看', '수줍은 힐끗', 'Mirada tímida', 'Espiadinha tímida', 'Coup d\'œil timide', 'Schüchterner Blick', 'Sguardo timido', 'Робкий взгляд', 'Intip malu-malu', 'แอบมองเขิน ๆ', 'Ngượng ngùng liếc', 'Utangaç bakış', 'نظرة خجولة', 'शर्मीली झलक'],
   ['おおよろこびジャンプ', 'Joy jump', '开心跳跃', '開心跳躍', '기쁨 점프', 'Salto de alegría', 'Pulo de alegria', 'Saut de joie', 'Freudensprung', 'Salto di gioia', 'Прыжок радости', 'Lompat senang', 'กระโดดดีใจ', 'Nhảy mừng', 'Sevinç zıplaması', 'قفزة الفرح', 'खुशी की छलाँग'],
   ['ゆらゆらスウェイ', 'Sway', '左右摇摆', '左右搖擺', '살랑살랑', 'Balanceo', 'Balançar', 'Balancement', 'Wiegen', 'Dondolio', 'Покачивание', 'Bergoyang', 'โยกไปมา', 'Lắc lư', 'Sallanma', 'تمايل', 'झूमना'],
