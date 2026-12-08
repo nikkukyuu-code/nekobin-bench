@@ -181,18 +181,30 @@ async function claimNick(env, base, writer) {
   throw new Error('nickname exhausted');
 }
 async function body(req) { try { return await req.json(); } catch (_) { return {}; } }
+// v37: optional run details sent with the score (never required; invalid values are ignored = stored as NULL, the score is still accepted).
+const BOOST_VALUES = [1, 2, 4, 8, 16];
+const TL_MAX_POINTS = 61, TL_MAX_LEN = 700;
+const cleanBoost = (v) => { const n = Math.floor(Number(v)); return BOOST_VALUES.includes(n) ? n : null; };
+// timeline = poured count once per second (up to 61 points): array of integers, non-decreasing, each <= score. Stored as a comma string.
+function cleanTimeline(v, score) {
+  if (!Array.isArray(v) || v.length < 2 || v.length > TL_MAX_POINTS) return null;
+  let prev = 0; const out = [];
+  for (const x of v) { if (typeof x !== 'number' || !Number.isInteger(x) || x < prev || x > score) return null; out.push(x); prev = x; }
+  const str = out.join(',');
+  return str.length <= TL_MAX_LEN ? str : null;
+}
 const intIn = (v, lo, hi) => { const n = Math.floor(Number(v)); return Number.isFinite(n) && n >= lo && n <= hi ? n : null; };
 
 async function board(env, mode, period, now) {
   if (period === 'day') {
     const { results } = await env.DB.prepare(
-      `SELECT s.player_id, p.nickname, s.score, s.kinds, s.fps, s.device, s.created_at AS at FROM ${T.scores} s JOIN ${T.players} p ON p.id = s.player_id
+      `SELECT s.player_id, p.nickname, s.score, s.kinds, s.fps, s.device, s.boost_max AS boost_max, s.created_at AS at FROM ${T.scores} s JOIN ${T.players} p ON p.id = s.player_id
        WHERE s.mode = ?1 AND s.day = ?2 AND s.id = (SELECT s2.id FROM ${T.scores} s2 WHERE s2.player_id = s.player_id AND s2.mode = ?1 AND s2.day = ?2 ORDER BY s2.score DESC, s2.created_at ASC LIMIT 1)
        ORDER BY s.score DESC, s.created_at ASC LIMIT 500`).bind(mode, dayKey(now)).all();
     return results;
   }
   const { results } = await env.DB.prepare(
-    `SELECT b.player_id, p.nickname, b.score, b.kinds, b.fps, b.device, b.at FROM ${T.bests} b JOIN ${T.players} p ON p.id = b.player_id
+    `SELECT b.player_id, p.nickname, b.score, b.kinds, b.fps, b.device, b.boost_max AS boost_max, b.at FROM ${T.bests} b JOIN ${T.players} p ON p.id = b.player_id
      WHERE b.mode = ?1 ORDER BY b.score DESC, b.at ASC LIMIT 1000`).bind(mode).all();
   return results;
 }
@@ -259,14 +271,15 @@ export default {
         const score = intIn(b.score, 0, cap), kinds = intIn(b.kinds, 0, 3000), fps = intIn(b.fps, 0, 1000);
         if (score == null || kinds == null || fps == null) return err(req, 'range', '記録が範囲外です');
         const device = cleanDevice(b.device);
+        const boostMax = cleanBoost(b.boost), tl = cleanTimeline(b.tl, score);
         const mark = await env.DB.prepare(`UPDATE ${T.tokens} SET used_at = ? WHERE token = ? AND used_at IS NULL`).bind(now, t.token).run();
         if (!mark.meta || !mark.meta.changes) return err(req, 'used', 'この記録は登録済みです', 409);
-        const stmts = [env.DB.prepare(`INSERT INTO ${T.scores} (player_id, mode, score, kinds, fps, device, token, created_at, day) VALUES (?,?,?,?,?,?,?,?,?)`)
-          .bind(p.id, mode, score, kinds, fps, device, t.token, now, dayKey(now))];
+        const stmts = [env.DB.prepare(`INSERT INTO ${T.scores} (player_id, mode, score, kinds, fps, device, token, created_at, day, boost_max, tl) VALUES (?,?,?,?,?,?,?,?,?,?,?)`)
+          .bind(p.id, mode, score, kinds, fps, device, t.token, now, dayKey(now), boostMax, tl)];
         const prev = await env.DB.prepare(`SELECT score FROM ${T.bests} WHERE player_id = ? AND mode = ?`).bind(p.id, mode).first();
         let best = false;
-        if (!prev) { best = true; stmts.push(env.DB.prepare(`INSERT INTO ${T.bests} (player_id, mode, score, kinds, fps, device, at) VALUES (?,?,?,?,?,?,?)`).bind(p.id, mode, score, kinds, fps, device, now)); }
-        else if (score > prev.score) { best = true; stmts.push(env.DB.prepare(`UPDATE ${T.bests} SET score = ?, kinds = ?, fps = ?, device = ?, at = ? WHERE player_id = ? AND mode = ? AND score < ?`).bind(score, kinds, fps, device, now, p.id, mode, score)); }
+        if (!prev) { best = true; stmts.push(env.DB.prepare(`INSERT INTO ${T.bests} (player_id, mode, score, kinds, fps, device, at, boost_max, tl) VALUES (?,?,?,?,?,?,?,?,?)`).bind(p.id, mode, score, kinds, fps, device, now, boostMax, tl)); }
+        else if (score > prev.score) { best = true; stmts.push(env.DB.prepare(`UPDATE ${T.bests} SET score = ?, kinds = ?, fps = ?, device = ?, at = ?, boost_max = ?, tl = ? WHERE player_id = ? AND mode = ? AND score < ?`).bind(score, kinds, fps, device, now, boostMax, tl, p.id, mode, score)); }
         await env.DB.batch(stmts);
         const rows = await board(env, mode, 'alltime', now);
         const rank = rows.findIndex((r) => r.player_id === p.id) + 1;
@@ -280,12 +293,25 @@ export default {
         if (!MODES[mode]) return err(req, 'mode', 'モードが不正です');
         const period = url.searchParams.get('period') === 'day' ? 'day' : 'alltime';
         const rows = await board(env, mode, period, now);
-        const map = (r, i) => ({ rank: i + 1, id: r.player_id, nickname: r.nickname, score: r.score, kinds: r.kinds, fps: r.fps, device: r.device, at: r.at });
+        const map = (r, i) => ({ rank: i + 1, id: r.player_id, nickname: r.nickname, score: r.score, kinds: r.kinds, fps: r.fps, device: r.device, bm: r.boost_max == null ? null : r.boost_max, at: r.at });
         const top = rows.slice(0, TOP).map(map);
         const me = url.searchParams.get('id');
         let mine = null;
         if (me) { const i = rows.findIndex((r) => r.player_id === me); if (i >= 0) mine = map(rows[i], i); }
         return json(req, { ok: true, mode, period, day: dayKey(now), total: rows.length, top, me: mine });
+      }
+      if (path === '/ranking/detail' && req.method === 'GET') {
+        // v37: lazily loaded details for one listed row (the per-second timeline is not part of the 1000-row board payload).
+        const mode = url.searchParams.get('mode');
+        if (!MODES[mode]) return err(req, 'mode', 'モードが不正です');
+        const pid = String(url.searchParams.get('id') || '').slice(0, 40);
+        if (!/^n[a-f0-9]{24}$/.test(pid)) return err(req, 'id', 'idが不正です');
+        const row = url.searchParams.get('period') === 'day'
+          ? await env.DB.prepare(`SELECT score, boost_max, tl FROM ${T.scores} WHERE player_id = ?1 AND mode = ?2 AND day = ?3 ORDER BY score DESC, created_at ASC LIMIT 1`).bind(pid, mode, dayKey(now)).first()
+          : await env.DB.prepare(`SELECT score, boost_max, tl FROM ${T.bests} WHERE player_id = ?1 AND mode = ?2`).bind(pid, mode).first();
+        if (!row) return err(req, 'none', '記録がありません', 404);
+        const tl = row.tl ? String(row.tl).split(',').map((x) => Number(x)).filter((x) => Number.isFinite(x)) : null;
+        return json(req, { ok: true, mode, id: pid, score: row.score, bm: row.boost_max == null ? null : row.boost_max, tl: tl && tl.length >= 2 ? tl : null });
       }
       return err(req, 'notfound', 'not found', 404);
     } catch (e) {

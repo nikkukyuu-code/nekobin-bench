@@ -92,3 +92,8 @@ export function getRanking(mode, period) {
   const me = rankIdentity();
   return api(`/ranking?mode=${mode}&period=${period}${me.id ? '&id=' + encodeURIComponent(me.id) : ''}`);
 }
+
+/** 1行ぶんの詳細（1秒ごとの推移・ブースト最大）。一覧には含めず、行を開いたときだけ読む。 */
+export function getDetail(mode, period, id) {
+  return api(`/ranking/detail?mode=${mode}&period=${period}&id=${encodeURIComponent(id)}`);
+}

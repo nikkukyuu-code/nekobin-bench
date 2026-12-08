@@ -31,3 +31,10 @@ CREATE TABLE IF NOT EXISTS neko_bench_visits (
 );
 CREATE INDEX IF NOT EXISTS neko_bench_visits_ts ON neko_bench_visits(ts);
 CREATE INDEX IF NOT EXISTS neko_bench_visits_sid ON neko_bench_visits(sid, ts);
+
+-- v37 (2026-12-08): ranking row details. ADDITIVE ONLY (ALTER TABLE ... ADD COLUMN, nullable, no default rewrite; existing rows stay NULL = "no data").
+-- Apply to stb-ranking-test first, then stb-ranking (prod) after a backup. ADD COLUMN is not idempotent: check PRAGMA table_info first.
+ALTER TABLE neko_bench_scores ADD COLUMN boost_max INTEGER;  -- 1/2/4/8/16 (NULL = unknown/old row)
+ALTER TABLE neko_bench_scores ADD COLUMN tl TEXT;            -- poured count once per second, comma-separated ints (<=61 values, <=700 chars; NULL = none)
+ALTER TABLE neko_bench_bests ADD COLUMN boost_max INTEGER;
+ALTER TABLE neko_bench_bests ADD COLUMN tl TEXT;

@@ -257,7 +257,8 @@ const boost = createBoost();
 let bfx = null; try { bfx = createBoostFx(fx); } catch (_) {}
 let liveMult = 1, boostDbgFps = null, boostTimers = [];
 const BOOST_MIN_INTERVAL_MS = 0.15;
-function boostReset() { boost.reset(); liveMult = 1; for (const id of boostTimers) clearTimeout(id); boostTimers = []; if (bfx) bfx.reset(); }
+let runTl = [], runTlN = 0; // 1秒ごとの注いだ数（0〜60秒の61点）。ランキング詳細のグラフ用
+function boostReset() { runTl = []; runTlN = 0; boost.reset(); liveMult = 1; for (const id of boostTimers) clearTimeout(id); boostTimers = []; if (bfx) bfx.reset(); }
 function onBoostEvent(ev) {
   if (!ev || ev.type === 'none') return;
   if (ev.type === 'start') {
@@ -866,6 +867,8 @@ async function finishRun() {
   const score = poured, kinds = runKinds.size, avgFps = fpsSamples ? Math.round(fpsSamples / elapsed) : 0;
   const minFps = pace.fpsMin < 99 ? Math.round(pace.fpsMin) : avgFps;
   saveDex();
+  // 1秒ごとの推移（61点・単調増加・最後は最終スコア）。足りない点は直前の値で埋める。
+  const tl = []; { let prev = 0; for (let i = 0; i <= 60; i++) { let v = i < runTl.length ? runTl[i] : prev; v = Math.max(prev, Math.min(score, Math.floor(v) || 0)); tl.push(v); prev = v; } tl[60] = score; }
   const isNew = score > prevBest;
   setBest(curMode, score);
   fx.whistle(); popBanner('しゅうりょう！', 'end', 1400);
@@ -888,7 +891,7 @@ async function finishRun() {
   }, 1200);
   if (!canRankMode(curMode)) return;
   if (!token) { $('r-rank').textContent = 'ランキングサーバーに接続できなかったため登録できませんでした'; return; }
-  const r = await rank.submitRun({ token, score, kinds, fps: avgFps, device: deviceName });
+  const r = await rank.submitRun({ token, score, kinds, fps: avgFps, device: deviceName, boost: boost.maxMult, tl });
   if (r.ok) { $('r-rank').textContent = `ランキング登録完了！ ${M.label} 歴代 ${r.rank != null && r.rank > 0 ? r.rank + '位' : '-'}（${r.total ?? 0}人中）${r.best ? ' 🏅自己ベスト' : ''}`; }
   else $('r-rank').textContent = r.offline ? '通信できませんでした。次回ランキングを開いたときに再送します' : (r.message || rank.FAIL_MSG);
 }
@@ -974,6 +977,7 @@ function loop() {
   updateWater(dt, now / 1000);
   tickTouchHint(now);
   if (state === 'run') {
+    { const el = (now - runStart) / 1000; while (runTlN <= 60 && el >= runTlN) runTl[runTlN++] = poured; }
     onBoostEvent(boost.update(left, boostDbgFps != null ? boostDbgFps : pace.fpsSmooth));
     if (prevBest > 0 && !bestBroken && poured > prevBest) { bestBroken = true; fx.fanfare(); fx.fireworks(4); fx.confetti(120, innerWidth / 2, innerHeight * 0.3, 1.2); popBanner('🎉 ベスト更新！ 🎉', 'best', 2600); }
     let ms = 0; while (nextMilestone < MILESTONES.length && poured >= MILESTONES[nextMilestone]) ms = MILESTONES[nextMilestone++];
@@ -1013,6 +1017,24 @@ function formatRankAt(ms) {
     return new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Tokyo', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(ms)).replace('T', ' ');
   } catch (_) { return ''; }
 }
+function fmtCount(v) { return v >= 1000 ? (v / 1000).toFixed(v >= 100000 ? 0 : 1).replace(/\.0$/, '') + 'k' : String(v); }
+/** 60秒の増え方の折れ線グラフ（ライブラリなしの inline SVG）。ブーストの段階（残り20/15/10/5秒＝40/45/50/55秒）に縦線と ×2〜×16 を付ける。 */
+function chartSvg(tl, bm) {
+  const W = 280, H = 124, L = 30, R = 8, T = 18, B = 18, n = tl.length - 1;
+  const top = Math.max(1, tl[n]); const mag = Math.pow(10, Math.floor(Math.log10(top))); const nice = [1, 2, 2.5, 5, 10].map((k) => k * mag).find((v) => v >= top) || top;
+  const X = (i) => L + (W - L - R) * i / n, Y = (v) => T + (H - T - B) * (1 - v / nice);
+  let g = '';
+  for (let k = 0; k <= 4; k++) { const v = nice * k / 4, y = Y(v); g += `<line x1="${L}" y1="${y.toFixed(1)}" x2="${W - R}" y2="${y.toFixed(1)}" class="cg"/><text x="${L - 3}" y="${(y + 3).toFixed(1)}" text-anchor="end" class="ct">${fmtCount(Math.round(v))}</text>`; }
+  for (const t of [0, 20, 40, 60]) if (t <= n) g += `<text x="${X(t).toFixed(1)}" y="${H - 5}" text-anchor="middle" class="ct">${t}s</text>`;
+  const pts = tl.map((v, i) => `${X(i).toFixed(1)},${Y(v).toFixed(1)}`);
+  g += `<polygon points="${X(0).toFixed(1)},${Y(0).toFixed(1)} ${pts.join(' ')} ${X(n).toFixed(1)},${Y(0).toFixed(1)}" class="ca"/><polyline points="${pts.join(' ')}" class="cl"/>`;
+  if (bm > 1) {
+    const steps = Math.round(Math.log2(bm));
+    for (let k = 1; k <= steps; k++) { const t = Math.min(n, 40 + 5 * (k - 1)), x = X(t).toFixed(1); g += `<line x1="${x}" y1="${T - 2}" x2="${x}" y2="${H - B}" class="cb"/><circle cx="${x}" cy="${Y(tl[t]).toFixed(1)}" r="2.4" class="cd"/><text x="${x}" y="${T - 5}" text-anchor="middle" class="cx">×${2 ** k}</text>`; }
+  }
+  g += `<text x="${(X(n) - 2).toFixed(1)}" y="${(Y(tl[n]) - 5).toFixed(1)}" text-anchor="end" class="cv">${tl[n]}</text>`;
+  return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="cats per second" preserveAspectRatio="xMidYMid meet">${g}</svg>`;
+}
 function deviceDetailHtml(row) {
   const p = parseDeviceLine(row.device || '');
   const modeLabel = rk.mode === 'pc' ? 'PC版' : 'モバイル版';
@@ -1024,8 +1046,19 @@ function deviceDetailHtml(row) {
   const when = formatRankAt(row.at);
   if (when) lines.push(['日時', when]);
   if (row.fps) lines.push(['平均FPS', String(row.fps)]);
-  if (row.kinds != null && row.kinds !== '') lines.push(['種類', row.kinds + '種']);
-  return `<div class="rk-detail">${lines.map(([k, v]) => `<div><span class="k">${esc(k)}</span><span class="v">${esc(v)}</span></div>`).join('')}</div>`;
+  if (row.kinds != null && row.kinds !== '') lines.push(['猫の種類', row.kinds + '種類の猫']);
+  lines.push(['ブースト', row.bm == null ? '—' : (row.bm > 1 ? '最大 ×' + row.bm : 'ブーストなし')]);
+  return `<div class="rk-detail">${lines.map(([k, v]) => `<div><span class="k">${esc(k)}</span><span class="v">${esc(v)}</span></div>`).join('')}<div class="rk-chart"><div class="rk-chart-t">猫の増え方（60秒）</div><div class="rk-chart-b"></div></div></div>`;
+}
+const detailCache = new Map();
+async function loadChart(li, row) {
+  const box = li.querySelector('.rk-chart-b'); if (!box || box.dataset.done) return;
+  box.dataset.done = '1'; box.textContent = '読み込み中…';
+  const key = `${rk.mode}|${rk.period}|${row.id}|${row.score}|${row.at}`;
+  let d = detailCache.get(key);
+  if (!d) { const r = await rank.getDetail(rk.mode, rk.period, row.id); d = r && r.ok ? r : { fail: true }; if (!d.fail) detailCache.set(key, d); }
+  if (d.fail) { box.dataset.done = ''; box.textContent = '読み込めませんでした'; return; }
+  if (d.tl && d.tl.length >= 2 && d.score === row.score) { box.innerHTML = chartSvg(d.tl, d.bm || 1); box.classList.add('ok'); } else { box.textContent = '記録なし'; box.classList.add('none'); }
 }
 async function renderRanking() {
   const seq = ++rkSeq;
@@ -1050,6 +1083,7 @@ async function renderRanking() {
       const on = !li.classList.contains('open');
       li.classList.toggle('open', on);
       li.setAttribute('aria-expanded', on ? 'true' : 'false');
+      if (on) loadChart(li, row);
     };
     li.addEventListener('click', toggle);
     li.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(); } });
