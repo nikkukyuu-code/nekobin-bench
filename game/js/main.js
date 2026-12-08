@@ -1,19 +1,19 @@
 // 猫ベンチ — 3D ねこ注ぎベンチマーク (three.js 描画 + 猫出しからの落下と水中の泳ぎを Web Worker で計算)
 import * as THREE from './vendor/three.module.min.js';
-import { catKind, catFace, catMotion, catPhase, catScale, OPEN_R, OPEN_Y, SKY_PAD, bucketYOf, worldDims, oceanSurface, SWIM_TYPES, swimTypeOf } from './physics-core.js?v=20261208005725';
-import { buildUnderwater, U as WU } from './underwater.js?v=20261208005725';
-import { createQuality, parseForcedTier, TIERS } from './quality.js?v=20261208005725';
-import { createPost } from './post.js?v=20261208005725';
-import { BUILD_TIME } from './version.js?v=20261208005725';
-import { DESIGN_N } from './designs.js?v=20261208005725';
-import { pickShowPose, pruneShowPoses, showPoseName, uiLang, evalShowPose, composeShow, showPoseDef, dbg as poseDbg, SHOW_POSE_N } from './showposes.js?v=20261208005725';
-import { kindInfo, makeFaceAtlas, makeCatGeometry, makeCatMaterial, FACES, MOTIONS, POSES, catPose } from './cats.js?v=20261208005725';
-import * as fx from './fx.js?v=20261208005725';
-import { detectDevice, detectDeviceSync, parseDeviceLine, isMobileLike, deviceClass, canRankMode, RANK_LOCK_MSG } from './device.js?v=20261208005725';
-import * as rank from './rank.js?v=20261208005725';
-import { createBoost, BOOST_FPS } from './boost.js?v=20261208005725';
-import { createBoostFx } from './boostfx.js?v=20261208005725';
-import { createPace, PACE_TARGET, PACE_FLOOR, rateMaxOf } from './pace.js?v=20261208005725';
+import { catKind, catFace, catMotion, catPhase, catScale, OPEN_R, OPEN_Y, SKY_PAD, bucketYOf, worldDims, oceanSurface, SWIM_TYPES, swimTypeOf } from './physics-core.js?v=20261208125643';
+import { buildUnderwater, U as WU } from './underwater.js?v=20261208125643';
+import { createQuality, parseForcedTier, TIERS } from './quality.js?v=20261208125643';
+import { createPost } from './post.js?v=20261208125643';
+import { BUILD_TIME } from './version.js?v=20261208125643';
+import { DESIGN_N } from './designs.js?v=20261208125643';
+import { pickShowPose, pruneShowPoses, showPoseName, uiLang, evalShowPose, composeShow, showPoseDef, dbg as poseDbg, SHOW_POSE_N } from './showposes.js?v=20261208125643';
+import { kindInfo, makeFaceAtlas, makeCatGeometry, makeCatMaterial, FACES, MOTIONS, POSES, catPose } from './cats.js?v=20261208125643';
+import * as fx from './fx.js?v=20261208125643';
+import { detectDevice, detectDeviceSync, parseDeviceLine, isMobileLike, deviceClass, canRankMode, RANK_LOCK_MSG } from './device.js?v=20261208125643';
+import * as rank from './rank.js?v=20261208125643';
+import { createBoost, BOOST_FPS } from './boost.js?v=20261208125643';
+import { createBoostFx } from './boostfx.js?v=20261208125643';
+import { createPace, PACE_TARGET, PACE_FLOOR, rateMaxOf } from './pace.js?v=20261208125643';
 
 const $ = (id) => document.getElementById(id);
 const RUN_SEC = 60;
@@ -282,7 +282,7 @@ try { setDeviceName(detectDeviceSync()); } catch (_) {}
 detectDevice().then(setDeviceName);
 
 /* ---------- physics worker ---------- */
-const worker = new Worker(new URL('./physics-worker.js?v=20261208005725', import.meta.url), { type: 'module' });
+const worker = new Worker(new URL('./physics-worker.js?v=20261208125643', import.meta.url), { type: 'module' });
 let physReady = false, physVersion = '';
 function postW(m, tr) { worker.postMessage(m, tr || []); }
 worker.onerror = (e) => { console.error('physics worker error', e.message || e); };
