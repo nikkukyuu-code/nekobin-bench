@@ -1,19 +1,19 @@
 // 猫ベンチ — 3D ねこ注ぎベンチマーク (three.js 描画 + 猫出しからの落下と水中の泳ぎを Web Worker で計算)
 import * as THREE from './vendor/three.module.min.js';
-import { catKind, catFace, catMotion, catPhase, catScale, OPEN_R, OPEN_Y, SKY_PAD, bucketYOf, worldDims, oceanSurface, SWIM_TYPES, swimTypeOf } from './physics-core.js?v=20261208142841';
-import { buildUnderwater, U as WU } from './underwater.js?v=20261208142841';
-import { createQuality, parseForcedTier, TIERS } from './quality.js?v=20261208142841';
-import { createPost } from './post.js?v=20261208142841';
-import { BUILD_TIME } from './version.js?v=20261208142841';
-import { DESIGN_N } from './designs.js?v=20261208142841';
-import { pickShowPose, pruneShowPoses, showPoseName, uiLang, evalShowPose, composeShow, showPoseDef, dbg as poseDbg, SHOW_POSE_N } from './showposes.js?v=20261208142841';
-import { kindInfo, makeFaceAtlas, makeCatGeometry, makeCatMaterial, FACES, MOTIONS, POSES, catPose } from './cats.js?v=20261208142841';
-import * as fx from './fx.js?v=20261208142841';
-import { detectDevice, detectDeviceSync, parseDeviceLine, friendlyDeviceLabel, isMobileLike, deviceClass, canRankMode, RANK_LOCK_MSG } from './device.js?v=20261208142841';
-import * as rank from './rank.js?v=20261208142841';
-import { createBoost, BOOST_FPS } from './boost.js?v=20261208142841';
-import { createBoostFx } from './boostfx.js?v=20261208142841';
-import { createPace, PACE_TARGET, PACE_FLOOR, rateMaxOf } from './pace.js?v=20261208142841';
+import { catKind, catFace, catMotion, catPhase, catScale, OPEN_R, OPEN_Y, SKY_PAD, bucketYOf, worldDims, oceanSurface, SWIM_TYPES, swimTypeOf } from './physics-core.js?v=20261208165954';
+import { buildUnderwater, U as WU } from './underwater.js?v=20261208165954';
+import { createQuality, parseForcedTier, TIERS } from './quality.js?v=20261208165954';
+import { createPost } from './post.js?v=20261208165954';
+import { BUILD_TIME } from './version.js?v=20261208165954';
+import { DESIGN_N } from './designs.js?v=20261208165954';
+import { pickShowPose, pruneShowPoses, showPoseName, uiLang, evalShowPose, composeShow, showPoseDef, dbg as poseDbg, SHOW_POSE_N } from './showposes.js?v=20261208165954';
+import { kindInfo, makeFaceAtlas, makeCatGeometry, makeCatMaterial, FACES, MOTIONS, POSES, catPose } from './cats.js?v=20261208165954';
+import * as fx from './fx.js?v=20261208165954';
+import { detectDevice, detectDeviceSync, parseDeviceLine, friendlyDeviceLabel, isMobileLike, deviceClass, canRankMode, RANK_LOCK_MSG } from './device.js?v=20261208165954';
+import * as rank from './rank.js?v=20261208165954';
+import { createBoost, BOOST_FPS } from './boost.js?v=20261208165954';
+import { createBoostFx } from './boostfx.js?v=20261208165954';
+import { createPace, PACE_TARGET, PACE_FLOOR, rateMaxOf } from './pace.js?v=20261208165954';
 
 const $ = (id) => document.getElementById(id);
 const RUN_SEC = 60;
@@ -175,8 +175,13 @@ function ensureShow() {
   if (!showMat) {
     showMat = catMat.clone();
     showMat.uniforms = catMat.uniforms;
-    showMat.depthTest = false; // カメラ手前で必ず全部見える（ほかのねこの陰に入らない）
+    // v40: depthTest=false だと、しっぽ（体のうしろ）が体より後に描かれて正面に重なり、さらに深度バッファに
+    // 書きこまれないので、あとから描く透明な水面などが手前のねこに重なって「しっぽがすきとおる」ように見えた。
+    // 深度テストは有効のまま、手前のねこの深度だけニア側の狭い範囲（手前 1.5%）に縮めて、ほかのねこの陰に入らないようにする。
+    showMat.depthTest = true;
     showMat.depthWrite = true;
+    showMat.vertexShader = showMat.vertexShader.replace('gl_Position = projectionMatrix * mv;',
+      'gl_Position = projectionMatrix * mv;\n  gl_Position.z = -gl_Position.w + (gl_Position.z + gl_Position.w) * 0.015; // v40: 手前のねこを最前面の深度帯へ');
   }
   if (!catsShow) {
     attrShow = makeAttrs(SHOW_CAP);
@@ -283,7 +288,7 @@ try { setDeviceName(detectDeviceSync()); } catch (_) {}
 detectDevice().then(setDeviceName);
 
 /* ---------- physics worker ---------- */
-const worker = new Worker(new URL('./physics-worker.js?v=20261208142841', import.meta.url), { type: 'module' });
+const worker = new Worker(new URL('./physics-worker.js?v=20261208165954', import.meta.url), { type: 'module' });
 let physReady = false, physVersion = '';
 function postW(m, tr) { worker.postMessage(m, tr || []); }
 worker.onerror = (e) => { console.error('physics worker error', e.message || e); };
