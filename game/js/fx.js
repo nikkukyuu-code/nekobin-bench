@@ -29,7 +29,7 @@ export function chime() { [784, 988, 1175].forEach((f, i) => tone(f, 0.22, { typ
 export function fanfare() { [523, 659, 784, 1047, 784, 1047, 1319].forEach((f, i) => tone(f, i === 6 ? 0.7 : 0.18, { type: 'square', vol: 0.1, at: i * 0.11 })); [262, 330, 392].forEach((f) => tone(f, 1.2, { type: 'triangle', vol: 0.08, at: 0.66 })); }
 export function whistle() { tone(1500, 0.7, { type: 'sine', vol: 0.12, slide: 0.6 }); tone(1046, 0.5, { type: 'triangle', vol: 0.1, at: 0.6 }); }
 
-/** ブースト用の効果音。level 0 = ブースト発動、1〜4 = 倍猫投入（×2〜×16）。高いほど音数・高さ・低音の迫力が増える。 */
+/** ブースト用の効果音。level 0 = ブースト発動、1〜6 = 倍猫投入（×2〜×64）。高いほど音数・高さ・低音の迫力が増える。 */
 export function boostSfx(level = 0) {
   if (!ac || !enabled) return;
   if (level === 0) { tone(300, 0.5, { type: 'sawtooth', vol: 0.09, slide: 3.2 }); [659, 880, 1175].forEach((f, i) => tone(f, 0.2, { type: 'square', vol: 0.08, at: 0.1 + i * 0.08 })); return; }

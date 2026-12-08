@@ -1,19 +1,19 @@
 // 猫ベンチ — 3D ねこ注ぎベンチマーク (three.js 描画 + 猫出しからの落下と水中の泳ぎを Web Worker で計算)
 import * as THREE from './vendor/three.module.min.js';
-import { catKind, catFace, catMotion, catPhase, catScale, OPEN_R, OPEN_Y, SKY_PAD, bucketYOf, worldDims, oceanSurface, SWIM_TYPES, swimTypeOf } from './physics-core.js?v=20261208191520';
-import { buildUnderwater, U as WU } from './underwater.js?v=20261208191520';
-import { createQuality, parseForcedTier, TIERS } from './quality.js?v=20261208191520';
-import { createPost } from './post.js?v=20261208191520';
-import { BUILD_TIME } from './version.js?v=20261208191520';
-import { DESIGN_N } from './designs.js?v=20261208191520';
-import { pickShowPose, pruneShowPoses, showPoseName, uiLang, evalShowPose, composeShow, showPoseDef, dbg as poseDbg, SHOW_POSE_N } from './showposes.js?v=20261208191520';
-import { kindInfo, makeFaceAtlas, makeCatGeometry, makeCatMaterial, FACES, MOTIONS, POSES, catPose } from './cats.js?v=20261208191520';
-import * as fx from './fx.js?v=20261208191520';
-import { detectDevice, detectDeviceSync, parseDeviceLine, friendlyDeviceLabel, isMobileLike, deviceClass, canRankMode, RANK_LOCK_MSG } from './device.js?v=20261208191520';
-import * as rank from './rank.js?v=20261208191520';
-import { createBoost, BOOST_FPS } from './boost.js?v=20261208191520';
-import { createBoostFx } from './boostfx.js?v=20261208191520';
-import { createPace, PACE_TARGET, PACE_FLOOR, rateMaxOf } from './pace.js?v=20261208191520';
+import { catKind, catFace, catMotion, catPhase, catScale, OPEN_R, OPEN_Y, SKY_PAD, bucketYOf, worldDims, oceanSurface, SWIM_TYPES, swimTypeOf } from './physics-core.js?v=20261208193810';
+import { buildUnderwater, U as WU } from './underwater.js?v=20261208193810';
+import { createQuality, parseForcedTier, TIERS } from './quality.js?v=20261208193810';
+import { createPost } from './post.js?v=20261208193810';
+import { BUILD_TIME } from './version.js?v=20261208193810';
+import { DESIGN_N } from './designs.js?v=20261208193810';
+import { pickShowPose, pruneShowPoses, showPoseName, uiLang, evalShowPose, composeShow, showPoseDef, dbg as poseDbg, SHOW_POSE_N } from './showposes.js?v=20261208193810';
+import { kindInfo, makeFaceAtlas, makeCatGeometry, makeCatMaterial, FACES, MOTIONS, POSES, catPose } from './cats.js?v=20261208193810';
+import * as fx from './fx.js?v=20261208193810';
+import { detectDevice, detectDeviceSync, parseDeviceLine, friendlyDeviceLabel, isMobileLike, deviceClass, canRankMode, RANK_LOCK_MSG } from './device.js?v=20261208193810';
+import * as rank from './rank.js?v=20261208193810';
+import { createBoost, BOOST_FPS } from './boost.js?v=20261208193810';
+import { createBoostFx } from './boostfx.js?v=20261208193810';
+import { createPace, PACE_TARGET, PACE_FLOOR, rateMaxOf } from './pace.js?v=20261208193810';
 
 const $ = (id) => document.getElementById(id);
 const RUN_SEC = 60;
@@ -257,11 +257,11 @@ addEventListener('resize', resize);
 let state = 'title', runStart = 0, lastT = 0, rafN = 0, rendN = 0, fpsTrue = 60, fpsWinT = 0, fpsWinN = 0, autoPour = true, bucketX = 0, bucketTarget = 0, keyDir = 0, bucketVel = 0, bucketRot = 0, stepsPerSec = 0, totalSteps = 0, snapN = 0, catsPerSec = 0, rateWinT = 0, rateWinP = 0, lastPlop = 0, plopP = 0, workerDone = false;
 let inside = 0, poured = 0, runKinds = new Set(), nextMilestone = 0, prevBest = 0, bestBroken = false, token = null, fpsEma = 60;
 const pace = createPace();
-/* ブースト：倍率 liveMult を「注ぐ速さ」にかける（20fpsを守る pace はそのまま効く）。1秒に出せる数のエンジン上限として間隔は 0.15ms（約6600匹/秒）より短くしない。 */
+/* ブースト：倍率 liveMult を「注ぐ速さ」にかける（20fpsを守る pace はそのまま効く）。間隔の下限は 0.02ms（約50,000匹/秒。ブースト×64＝PC 約19,200匹/秒より十分上） */
 const boost = createBoost();
 let bfx = null; try { bfx = createBoostFx(fx); } catch (_) {}
 let liveMult = 1, boostDbgFps = null, boostTimers = [];
-const BOOST_MIN_INTERVAL_MS = 0.15;
+const BOOST_MIN_INTERVAL_MS = 0.02;
 let runTl = [], runTlN = 0; // 1秒ごとの注いだ数（0〜60秒の61点）。ランキング詳細のグラフ用
 function boostReset() { runTl = []; runTlN = 0; boost.reset(); liveMult = 1; for (const id of boostTimers) clearTimeout(id); boostTimers = []; if (bfx) bfx.reset(); }
 function onBoostEvent(ev) {
@@ -288,7 +288,7 @@ try { setDeviceName(detectDeviceSync()); } catch (_) {}
 detectDevice().then(setDeviceName);
 
 /* ---------- physics worker ---------- */
-const worker = new Worker(new URL('./physics-worker.js?v=20261208191520', import.meta.url), { type: 'module' });
+const worker = new Worker(new URL('./physics-worker.js?v=20261208193810', import.meta.url), { type: 'module' });
 let physReady = false, physVersion = '';
 function postW(m, tr) { worker.postMessage(m, tr || []); }
 worker.onerror = (e) => { console.error('physics worker error', e.message || e); };
@@ -1024,7 +1024,7 @@ function formatRankAt(ms) {
   } catch (_) { return ''; }
 }
 function fmtCount(v) { return v >= 1000 ? (v / 1000).toFixed(v >= 100000 ? 0 : 1).replace(/\.0$/, '') + 'k' : String(v); }
-/** 60秒の増え方の折れ線グラフ（ライブラリなしの inline SVG）。ブーストの段階（残り30/25/20/15秒＝30/35/40/45秒）に縦線と ×2〜×16 を付ける。 */
+/** 60秒の増え方の折れ線グラフ（ライブラリなしの inline SVG）。ブーストの段階（残り30/25/20/15/10/5秒＝30/35/40/45/50/55秒）に縦線と ×2〜×64 を付ける。 */
 // ブースト開始が残り20秒だった頃の記録（この日時より前）は、グラフの印も 40 秒（＝残り20秒）から。それ以降の記録は 30 秒（＝残り30秒）から。
 const BOOST30_SINCE = 1796724920324; // 公開時刻（これより前の記録は旧ルール＝残り20秒開始）
 function chartSvg(tl, bm, at) {
@@ -1041,7 +1041,8 @@ function chartSvg(tl, bm, at) {
     const steps = Math.round(Math.log2(bm));
     for (let k = 1; k <= steps; k++) { const t = Math.min(n, t0 + 5 * (k - 1)), x = X(t).toFixed(1); g += `<line x1="${x}" y1="${T - 2}" x2="${x}" y2="${H - B}" class="cb"/><circle cx="${x}" cy="${Y(tl[t]).toFixed(1)}" r="2.4" class="cd"/><text x="${x}" y="${T - 5}" text-anchor="middle" class="cx">×${2 ** k}</text>`; }
   }
-  g += `<text x="${(X(n) - 2).toFixed(1)}" y="${(Y(tl[n]) - 5).toFixed(1)}" text-anchor="end" class="cv">${tl[n]}</text>`;
+  const vy = Y(tl[n]) < T + 12 ? Y(tl[n]) + 14 : Y(tl[n]) - 5; // 上端付近では値ラベルを線の下に置き、×32・×64 の印と重ならないようにする
+  g += `<text x="${(X(n) - 4).toFixed(1)}" y="${vy.toFixed(1)}" text-anchor="end" class="cv">${tl[n]}</text>`;
   return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="cats per second" preserveAspectRatio="xMidYMid meet">${g}</svg>`;
 }
 function deviceDetailHtml(row) {

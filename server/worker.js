@@ -182,7 +182,7 @@ async function claimNick(env, base, writer) {
 }
 async function body(req) { try { return await req.json(); } catch (_) { return {}; } }
 // v37: optional run details sent with the score (never required; invalid values are ignored = stored as NULL, the score is still accepted).
-const BOOST_VALUES = [1, 2, 4, 8, 16];
+const BOOST_VALUES = [1, 2, 4, 8, 16, 32, 64]; // v39: ブーストの上限をなくした（6回チェック＝最大×64）
 const TL_MAX_POINTS = 61, TL_MAX_LEN = 700;
 const cleanBoost = (v) => { const n = Math.floor(Number(v)); return BOOST_VALUES.includes(n) ? n : null; };
 // timeline = poured count once per second (up to 61 points): array of integers, non-decreasing, each <= score. Stored as a comma string.

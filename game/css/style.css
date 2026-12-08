@@ -265,7 +265,7 @@ html[data-nk-lang]:not([data-nk-lang="ja"]) .rank-hint, html[data-nk-lang]:not([
 #bst-chip.held { animation: none; filter: saturate(.8); }
 @keyframes bstChip { from { transform: scale(1); } to { transform: scale(1.09); } }
 #bst-note { position: absolute; left: 10px; top: 104px; padding: 3px 12px; border-radius: 999px; background: rgba(74, 44, 23, .85); color: #fff; font-weight: 800; font-size: 12px; white-space: nowrap; opacity: 0; max-width: calc(100vw - 16px); overflow: hidden; text-overflow: ellipsis; }
-#bst-stack { position: absolute; left: 0; right: 0; top: 30%; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+#bst-stack { isolation: isolate; position: absolute; left: 0; right: 0; top: 30%; display: flex; flex-direction: column; align-items: center; gap: 6px; }
 .bst-title { font-weight: 900; font-size: clamp(32px, 9.5vw, 62px); color: #fff; padding: 8px 26px; border-radius: 26px; background: linear-gradient(180deg, #ffb13c, #ff4a1a); box-shadow: 0 7px 0 #b8340e, 0 14px 34px rgba(255, 90, 30, .55); text-shadow: 0 3px 0 rgba(0, 0, 0, .25); letter-spacing: .04em; animation: bstTitle 2.1s cubic-bezier(.2, 1.6, .4, 1) both; }
 @keyframes bstTitle { 0% { transform: scale(.1) rotate(-14deg); opacity: 0; } 14% { transform: scale(1.25) rotate(3deg); opacity: 1; } 24% { transform: scale(1) rotate(0); } 82% { transform: scale(1); opacity: 1; } 100% { transform: scale(1.1) translateY(-26px); opacity: 0; } }
 .bst-dbl { display: flex; flex-direction: column; align-items: center; line-height: 1.02; font-weight: 900; color: #fff; -webkit-text-stroke: 5px #ff5a1f; paint-order: stroke; text-shadow: 0 6px 0 #b8340e; animation: bstDbl 2.2s cubic-bezier(.2, 1.7, .4, 1) both; --sz: 1; }
@@ -282,7 +282,9 @@ html[data-nk-lang]:not([data-nk-lang="ja"]) .rank-hint, html[data-nk-lang]:not([
 body.bst-shake-1 #c { animation: bstSh1 .4s linear; }
 body.bst-shake-2 #c { animation: bstSh2 .45s linear; }
 body.bst-shake-3 #c { animation: bstSh3 .5s linear; }
-body.bst-shake-4 #c, body.bst-shake-5 #c { animation: bstSh4 .6s linear; }
+body.bst-shake-4 #c { animation: bstSh4 .6s linear; }
+body.bst-shake-5 #c { animation: bstSh5 .65s linear; }
+@keyframes bstSh5 { 0%, 100% { transform: translateZ(0); } 10% { transform: translate3d(-19px, 10px, 0) rotate(-.9deg); } 22% { transform: translate3d(19px, -10px, 0) rotate(.9deg); } 34% { transform: translate3d(-17px, -9px, 0) rotate(-.7deg); } 46% { transform: translate3d(16px, 10px, 0) rotate(.7deg); } 62% { transform: translate3d(-11px, 6px, 0) rotate(-.4deg); } 80% { transform: translate3d(7px, -4px, 0); } }
 @keyframes bstSh1 { 0%, 100% { transform: translateZ(0); } 25% { transform: translate3d(-3px, 2px, 0); } 50% { transform: translate3d(3px, -2px, 0); } 75% { transform: translate3d(-2px, -1px, 0); } }
 @keyframes bstSh2 { 0%, 100% { transform: translateZ(0); } 20% { transform: translate3d(-6px, 4px, 0); } 40% { transform: translate3d(6px, -4px, 0); } 60% { transform: translate3d(-5px, -3px, 0); } 80% { transform: translate3d(4px, 3px, 0); } }
 @keyframes bstSh3 { 0%, 100% { transform: translateZ(0); } 15% { transform: translate3d(-10px, 6px, 0) rotate(-.4deg); } 30% { transform: translate3d(10px, -6px, 0) rotate(.4deg); } 45% { transform: translate3d(-9px, -5px, 0) rotate(-.3deg); } 60% { transform: translate3d(8px, 6px, 0) rotate(.3deg); } 80% { transform: translate3d(-5px, 3px, 0); } }
@@ -318,3 +320,21 @@ body.bst-shake-4 #c, body.bst-shake-5 #c { animation: bstSh4 .6s linear; }
 .rk-chart .cd { fill: #e0452b; stroke: #fff; stroke-width: .8; }
 .rk-chart .cx { font-size: 9px; font-weight: 800; fill: #c23a12; font-family: inherit; }
 .rk-chart .cv { font-size: 9px; font-weight: 800; fill: #4a2c17; font-family: inherit; }
+
+/* ブースト ×32・×64 の追加ティア（level 5・6） */
+#bst-edge.lv5 { box-shadow: inset 0 0 110px 28px rgba(255, 200, 40, .8), inset 0 0 0 5px rgba(255, 255, 255, .85); animation-duration: .34s; }
+#bst-edge.lv6 { box-shadow: inset 0 0 140px 36px rgba(255, 60, 120, .85), inset 0 0 0 6px #fff, inset 0 0 0 10px rgba(80, 200, 255, .8); animation-duration: .24s; }
+#bst-flash.lv5 { background: #fff6c0; } #bst-flash.lv6 { background: #fff; }
+#bst-chip.lv5, #bst-chip.lv6 { background: linear-gradient(90deg, #ff4d8d, #ffb03a, #ffe14d, #4dd8ff, #b06bff); background-size: 300% 100%; }
+#bst-chip.lv5 { font-size: 16px; box-shadow: 0 0 0 3px #fff, 0 0 22px rgba(255, 200, 40, .9); animation: bstChip .26s ease-in-out infinite alternate, rainbow .5s linear infinite; }
+#bst-chip.lv5 b { font-size: 23px; }
+#bst-chip.lv6 { font-size: 18px; box-shadow: 0 0 0 4px #fff, 0 0 30px rgba(255, 60, 160, 1), 0 0 50px rgba(80, 200, 255, .9); animation: bstChip .2s ease-in-out infinite alternate, rainbow .35s linear infinite; }
+#bst-chip.lv6 b { font-size: 26px; }
+.bst-dbl.lv5 { --sz: 1.48; -webkit-text-stroke-color: #c25a00; color: #fff; text-shadow: 0 9px 0 #8a3a00, 0 0 40px #ffd23d, 0 0 70px #ff4de0; animation: bstDbl 2.3s cubic-bezier(.2, 1.7, .4, 1) both, bstHue .45s linear infinite; }
+.bst-dbl.lv6 { --sz: 1.6; -webkit-text-stroke-color: #ff2d8d; color: #fffbe0; text-shadow: 0 10px 0 #8a1050, 0 0 46px #4dd8ff, 0 0 90px #ffe14d; animation: bstDbl 2.4s cubic-bezier(.2, 1.7, .4, 1) both, bstHue .3s linear infinite; }
+.bst-rays { position: absolute; left: 50%; top: 42%; width: 160vmax; height: 160vmax; margin: -80vmax 0 0 -80vmax; border-radius: 50%; pointer-events: none; z-index: -1; background: repeating-conic-gradient(rgba(255, 225, 90, .38) 0deg 9deg, rgba(255, 255, 255, 0) 9deg 20deg); animation: bstRays 6s linear infinite, bstRaysIn 2.3s ease-out both; }
+.bst-rays.lv6 { background: repeating-conic-gradient(rgba(255, 120, 220, .42) 0deg 7deg, rgba(120, 220, 255, .30) 7deg 12deg, rgba(255, 255, 255, 0) 12deg 20deg); animation-duration: 4s, 2.3s; }
+@keyframes bstRays { to { transform: rotate(360deg); } }
+@keyframes bstRaysIn { 0% { opacity: 0; } 15% { opacity: 1; } 80% { opacity: 1; } 100% { opacity: 0; } }
+body.bst-shake-6 #c { animation: bstSh6 .7s linear; }
+@keyframes bstSh6 { 0%, 100% { transform: translateZ(0); } 10% { transform: translate3d(-22px, 12px, 0) rotate(-1.1deg); } 20% { transform: translate3d(22px, -12px, 0) rotate(1.1deg); } 30% { transform: translate3d(-20px, -11px, 0) rotate(-.9deg); } 40% { transform: translate3d(19px, 12px, 0) rotate(.9deg); } 55% { transform: translate3d(-14px, 7px, 0) rotate(-.5deg); } 70% { transform: translate3d(10px, -6px, 0) rotate(.4deg); } 85% { transform: translate3d(-5px, 3px, 0); } }
