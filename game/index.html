@@ -5,7 +5,7 @@
 <!--nk-autoupdate--><script>
 /* 自動更新: 新しい版が公開されたら、安全なとき（タイトル画面など・試合中でない）だけ自動で読み込み直す。記録(localStorage)には触れない。 */
 (function () {
-  var PAGE_LABEL = '2026-12-08 16:59:54';
+  var PAGE_LABEL = '2026-12-08 19:15:20';
   var URL = '/nekobin-bench/version.json', KEY = 'nkReloadFor:nekobin-bench', EVERY = 60;
   function safe() { try { return !!(document.querySelector('#screen-title.active, #screen-ranking.active') && !(document.activeElement && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName))); } catch (e) { return false; } }
   var busy = false;
@@ -33,9 +33,9 @@
   <title>猫ベンチ｜3D ねこベンチマーク</title>
   <meta name="description" content="3000種類のねこを猫出しから注ぐ3Dベンチマーク。画面が20fpsを切らない範囲で一匹ずつ注ぎ、60秒の匹数を競います。ねこは空中を落ちて水に入り、魚みたいに泳ぎ続けます。" />
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22%3E%3Ctext y=%22.9em%22 font-size=%2290%22%3E%F0%9F%90%B1%3C/text%3E%3C/svg%3E" />
-  <link rel="stylesheet" href="css/style.css?v=20261208165954" />
+  <link rel="stylesheet" href="css/style.css?v=20261208191520" />
 <script>window.NK_I18N_CFG={"base": "../", "anchors": [["h1", "prepend"]]};</script>
-<script src="../i18n/i18n.js?v=20261208165954"></script>
+<script src="../i18n/i18n.js?v=20261208191520"></script>
 <script>
 /* 訪問ログ: 説明ページ/ゲームの読み込みと計測開始。端末ごとの乱数ID・粗いOS/ブラウザ・参照元のみ。IPや個人情報は送らない。失敗しても何もしない。 */
 (function () {
@@ -101,7 +101,7 @@
       </div>
       <p class="lead">60秒で何匹注げるか！ 猫出しから落ちたねこは水に入り、魚みたいに泳ぎ続けます。全<b>3000種類</b>／図鑑 <b id="dex-title">0/3000種</b></p>
       <p class="fps-rule" id="fps-rule">20fpsを切らない範囲で、できるだけ速く注ぎます（最速：PC 約300匹/秒、モバイル 約75匹/秒）</p>
-      <p class="boost-rule" id="boost-rule">🔥 ブースト：残り20秒で30fps以上なら、5秒ごとに注ぐ猫が倍に！（最大×16）</p>
+      <p class="boost-rule" id="boost-rule">🔥 ブースト：残り30秒で30fps以上なら、5秒ごとに注ぐ猫が倍に！（最大×16）</p>
       <div class="modes">
         <button type="button" class="mode-card" id="card-pc"><span class="mc-ico">💻</span><b>PC版</b><small>超ミニねこ</small><span class="mc-best">ベスト <b id="best-pc">0匹</b></span><small class="rank-lock" id="lock-pc" hidden>この端末では登録されません</small></button>
         <button type="button" class="mode-card" id="card-mobile"><span class="mc-ico">📱</span><b>モバイル版</b><small>ミニねこ・スマホ最適化</small><span class="mc-best">ベスト <b id="best-mobile">0匹</b></span><small class="rank-lock" id="lock-mobile" hidden>この端末では登録されません</small></button>
@@ -210,13 +210,13 @@
       <div class="nb-badge">お知らせ</div>
       <div class="nb-ico" aria-hidden="true">🔥🐱</div>
       <h2 id="nb-title"><span class="nb-new">🆕</span> ブースト機能を追加しました！</h2>
-      <p class="nb-body">残り20秒で30fps以上なら、5秒ごとに注ぐ猫が倍に！</p>
+      <p class="nb-body">残り30秒で30fps以上なら、5秒ごとに注ぐ猫が倍に！</p>
       <p class="nb-sub">×2 → ×4 → ×8 → ×16　30fps未満になると、それ以上は増えません</p>
       <button type="button" id="btn-notice-close" class="big-btn">とじる</button>
     </div>
   </div>
 
-  <script type="module" src="js/main.js?v=20261208165954"></script>
+  <script type="module" src="js/main.js?v=20261208191520"></script>
 
 <script>
 /* 共有ボタン: navigator.share → fallback copy + toast (X / LINE) */

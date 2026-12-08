@@ -1,19 +1,19 @@
 // 猫ベンチ — 3D ねこ注ぎベンチマーク (three.js 描画 + 猫出しからの落下と水中の泳ぎを Web Worker で計算)
 import * as THREE from './vendor/three.module.min.js';
-import { catKind, catFace, catMotion, catPhase, catScale, OPEN_R, OPEN_Y, SKY_PAD, bucketYOf, worldDims, oceanSurface, SWIM_TYPES, swimTypeOf } from './physics-core.js?v=20261208165954';
-import { buildUnderwater, U as WU } from './underwater.js?v=20261208165954';
-import { createQuality, parseForcedTier, TIERS } from './quality.js?v=20261208165954';
-import { createPost } from './post.js?v=20261208165954';
-import { BUILD_TIME } from './version.js?v=20261208165954';
-import { DESIGN_N } from './designs.js?v=20261208165954';
-import { pickShowPose, pruneShowPoses, showPoseName, uiLang, evalShowPose, composeShow, showPoseDef, dbg as poseDbg, SHOW_POSE_N } from './showposes.js?v=20261208165954';
-import { kindInfo, makeFaceAtlas, makeCatGeometry, makeCatMaterial, FACES, MOTIONS, POSES, catPose } from './cats.js?v=20261208165954';
-import * as fx from './fx.js?v=20261208165954';
-import { detectDevice, detectDeviceSync, parseDeviceLine, friendlyDeviceLabel, isMobileLike, deviceClass, canRankMode, RANK_LOCK_MSG } from './device.js?v=20261208165954';
-import * as rank from './rank.js?v=20261208165954';
-import { createBoost, BOOST_FPS } from './boost.js?v=20261208165954';
-import { createBoostFx } from './boostfx.js?v=20261208165954';
-import { createPace, PACE_TARGET, PACE_FLOOR, rateMaxOf } from './pace.js?v=20261208165954';
+import { catKind, catFace, catMotion, catPhase, catScale, OPEN_R, OPEN_Y, SKY_PAD, bucketYOf, worldDims, oceanSurface, SWIM_TYPES, swimTypeOf } from './physics-core.js?v=20261208191520';
+import { buildUnderwater, U as WU } from './underwater.js?v=20261208191520';
+import { createQuality, parseForcedTier, TIERS } from './quality.js?v=20261208191520';
+import { createPost } from './post.js?v=20261208191520';
+import { BUILD_TIME } from './version.js?v=20261208191520';
+import { DESIGN_N } from './designs.js?v=20261208191520';
+import { pickShowPose, pruneShowPoses, showPoseName, uiLang, evalShowPose, composeShow, showPoseDef, dbg as poseDbg, SHOW_POSE_N } from './showposes.js?v=20261208191520';
+import { kindInfo, makeFaceAtlas, makeCatGeometry, makeCatMaterial, FACES, MOTIONS, POSES, catPose } from './cats.js?v=20261208191520';
+import * as fx from './fx.js?v=20261208191520';
+import { detectDevice, detectDeviceSync, parseDeviceLine, friendlyDeviceLabel, isMobileLike, deviceClass, canRankMode, RANK_LOCK_MSG } from './device.js?v=20261208191520';
+import * as rank from './rank.js?v=20261208191520';
+import { createBoost, BOOST_FPS } from './boost.js?v=20261208191520';
+import { createBoostFx } from './boostfx.js?v=20261208191520';
+import { createPace, PACE_TARGET, PACE_FLOOR, rateMaxOf } from './pace.js?v=20261208191520';
 
 const $ = (id) => document.getElementById(id);
 const RUN_SEC = 60;
@@ -288,7 +288,7 @@ try { setDeviceName(detectDeviceSync()); } catch (_) {}
 detectDevice().then(setDeviceName);
 
 /* ---------- physics worker ---------- */
-const worker = new Worker(new URL('./physics-worker.js?v=20261208165954', import.meta.url), { type: 'module' });
+const worker = new Worker(new URL('./physics-worker.js?v=20261208191520', import.meta.url), { type: 'module' });
 let physReady = false, physVersion = '';
 function postW(m, tr) { worker.postMessage(m, tr || []); }
 worker.onerror = (e) => { console.error('physics worker error', e.message || e); };
@@ -882,7 +882,7 @@ async function finishRun() {
   $('r-kinds').textContent = `${kinds}種（図鑑 ${dexCount}/${DESIGN_N}）`; $('r-fps').textContent = avgFps + ' FPS'; $('r-device').textContent = friendlyDeviceLabel(deviceName); $('r-device').dataset.locked = '1';
   if ($('r-fps-min')) $('r-fps-min').textContent = minFps + ' FPS';
   if ($('r-fps-note')) $('r-fps-note').textContent = curMode === 'pc' ? '画面が20fpsを切らない範囲で、一匹ずつ注いだ数です（最速は約300匹/秒＝約3ミリ秒に1匹）' : '画面が20fpsを切らない範囲で、一匹ずつ注いだ数です（最速は約75匹/秒＝約13ミリ秒に1匹）';
-  { const rb = $('r-boost'); if (rb) rb.textContent = boost.maxMult > 1 ? `🔥 ブースト最大 ×${boost.maxMult}` : 'ブーストなし（残り20秒で30fps未満）'; }
+  { const rb = $('r-boost'); if (rb) rb.textContent = boost.maxMult > 1 ? `🔥 ブースト最大 ×${boost.maxMult}` : 'ブーストなし（残り30秒で30fps未満）'; }
   if (bfx) bfx.hideLive();
   $('r-mode').textContent = M.label; $('r-best').textContent = Math.max(score, prevBest) + '匹';
   $('r-new').classList.toggle('show', isNew && score > 0);
@@ -1024,8 +1024,11 @@ function formatRankAt(ms) {
   } catch (_) { return ''; }
 }
 function fmtCount(v) { return v >= 1000 ? (v / 1000).toFixed(v >= 100000 ? 0 : 1).replace(/\.0$/, '') + 'k' : String(v); }
-/** 60秒の増え方の折れ線グラフ（ライブラリなしの inline SVG）。ブーストの段階（残り20/15/10/5秒＝40/45/50/55秒）に縦線と ×2〜×16 を付ける。 */
-function chartSvg(tl, bm) {
+/** 60秒の増え方の折れ線グラフ（ライブラリなしの inline SVG）。ブーストの段階（残り30/25/20/15秒＝30/35/40/45秒）に縦線と ×2〜×16 を付ける。 */
+// ブースト開始が残り20秒だった頃の記録（この日時より前）は、グラフの印も 40 秒（＝残り20秒）から。それ以降の記録は 30 秒（＝残り30秒）から。
+const BOOST30_SINCE = 1796724920324; // 公開時刻（これより前の記録は旧ルール＝残り20秒開始）
+function chartSvg(tl, bm, at) {
+  const t0 = (Number(at) > 0 && Number(at) < BOOST30_SINCE) ? 40 : 30;
   const W = 280, H = 124, L = 30, R = 8, T = 18, B = 18, n = tl.length - 1;
   const top = Math.max(1, tl[n]); const mag = Math.pow(10, Math.floor(Math.log10(top))); const nice = [1, 2, 2.5, 5, 10].map((k) => k * mag).find((v) => v >= top) || top;
   const X = (i) => L + (W - L - R) * i / n, Y = (v) => T + (H - T - B) * (1 - v / nice);
@@ -1036,7 +1039,7 @@ function chartSvg(tl, bm) {
   g += `<polygon points="${X(0).toFixed(1)},${Y(0).toFixed(1)} ${pts.join(' ')} ${X(n).toFixed(1)},${Y(0).toFixed(1)}" class="ca"/><polyline points="${pts.join(' ')}" class="cl"/>`;
   if (bm > 1) {
     const steps = Math.round(Math.log2(bm));
-    for (let k = 1; k <= steps; k++) { const t = Math.min(n, 40 + 5 * (k - 1)), x = X(t).toFixed(1); g += `<line x1="${x}" y1="${T - 2}" x2="${x}" y2="${H - B}" class="cb"/><circle cx="${x}" cy="${Y(tl[t]).toFixed(1)}" r="2.4" class="cd"/><text x="${x}" y="${T - 5}" text-anchor="middle" class="cx">×${2 ** k}</text>`; }
+    for (let k = 1; k <= steps; k++) { const t = Math.min(n, t0 + 5 * (k - 1)), x = X(t).toFixed(1); g += `<line x1="${x}" y1="${T - 2}" x2="${x}" y2="${H - B}" class="cb"/><circle cx="${x}" cy="${Y(tl[t]).toFixed(1)}" r="2.4" class="cd"/><text x="${x}" y="${T - 5}" text-anchor="middle" class="cx">×${2 ** k}</text>`; }
   }
   g += `<text x="${(X(n) - 2).toFixed(1)}" y="${(Y(tl[n]) - 5).toFixed(1)}" text-anchor="end" class="cv">${tl[n]}</text>`;
   return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="cats per second" preserveAspectRatio="xMidYMid meet">${g}</svg>`;
@@ -1064,7 +1067,7 @@ async function loadChart(li, row) {
   let d = detailCache.get(key);
   if (!d) { const r = await rank.getDetail(rk.mode, rk.period, row.id); d = r && r.ok ? r : { fail: true }; if (!d.fail) detailCache.set(key, d); }
   if (d.fail) { box.dataset.done = ''; box.textContent = '読み込めませんでした'; return; }
-  if (d.tl && d.tl.length >= 2 && d.score === row.score) { box.innerHTML = chartSvg(d.tl, d.bm || 1); box.classList.add('ok'); } else { box.textContent = '記録なし'; box.classList.add('none'); }
+  if (d.tl && d.tl.length >= 2 && d.score === row.score) { box.innerHTML = chartSvg(d.tl, d.bm || 1, row.at); box.classList.add('ok'); } else { box.textContent = '記録なし'; box.classList.add('none'); }
 }
 async function renderRanking() {
   const seq = ++rkSeq;

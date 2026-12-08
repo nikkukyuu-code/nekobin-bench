@@ -241,7 +241,7 @@ html[data-nk-lang]:not([data-nk-lang="ja"]) .rank-hint, html[data-nk-lang]:not([
 .title-head h1 { position: relative; }
 .title-head .nk-lang-wrap { margin-right: 6px; }
 
-/* ---------- ブースト（残り20秒から倍々）---------- */
+/* ---------- ブースト（残り30秒から倍々）---------- */
 .boost-rule { margin: 0 0 clamp(4px, .8vh, 8px); padding: 4px 8px; border-radius: 12px; background: linear-gradient(90deg, #fff0d6, #ffe0e8); border: 2px solid #ffc27a; color: #b53a12; font-weight: 800; font-size: clamp(10px, 1.55vh, 13px); line-height: 1.35; }
 #boost-layer { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
 #bst-edge { position: absolute; inset: 0; opacity: 0; }

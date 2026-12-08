@@ -1,9 +1,10 @@
-// 猫ベンチ — ブースト（残り20秒から、30fps以上なら5秒ごとに注ぐ猫の数が倍に）。
-// ・チェック時刻：残り20 / 15 / 10 / 5 秒。各時刻で「ならしたFPS」が30以上なら倍にする（×2 → ×4 → ×8 → ×16）。
+// 猫ベンチ — ブースト（残り30秒から、30fps以上なら5秒ごとに注ぐ猫の数が倍に）。
+// ・チェック時刻：残り30 / 25 / 20 / 15 / 10 / 5 秒。各時刻で「ならしたFPS」が30以上なら倍にする（×2 → ×4 → ×8 → ×16）。
 // ・チェック時にFPSが30未満なら、その時点で倍増はストップ（倍率はそのまま・猫は注ぎ続ける）。以降は二度と増えない。
-// ・残り20秒でFPSが30未満なら、ブーストは始まらない。
+// ・残り30秒でFPSが30未満なら、ブーストは始まらない。
+// ・×16 が上限。上限に届いたあとのチェックは、何も出さずに倍率そのまま（×16 未満でもう増えない、という表示は出さない）。
 // ・倍率は「注ぐ速さ（匹/秒）」にかけるだけ。20fpsを守る既存の調整（pace.js）はそのまま効く。猫は消さない。
-export const BOOST_CHECKS = [20, 15, 10, 5];
+export const BOOST_CHECKS = [30, 25, 20, 15, 10, 5];
 export const BOOST_FPS = 30;
 export const BOOST_MAX = 16;
 
@@ -15,6 +16,7 @@ export function createBoost() {
     if (b.stopped || b.idx >= BOOST_CHECKS.length) return null;
     if (left > BOOST_CHECKS[b.idx]) return null;
     b.idx++;
+    if (fps >= BOOST_FPS && b.mult >= BOOST_MAX) return null; // 上限×16：そのまま続ける（演出もなし）
     if (fps >= BOOST_FPS && b.mult < BOOST_MAX) {
       b.mult *= 2; b.level++; b.maxMult = b.mult;
       return { type: b.level === 1 ? 'start' : 'double', mult: b.mult, level: b.level };
