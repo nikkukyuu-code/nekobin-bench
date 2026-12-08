@@ -296,9 +296,11 @@ if (CAT.length !== DESIGN_N) throw new Error('design count ' + CAT.length);
 
 export const GROUP_LIST = GROUPS;
 
-const ACC_NAMES = ['', 'くびわ', 'すず', 'リボン', 'ぼうし', 'おうかん', 'リボンくびわ', 'ぼうしくびわ', 'マフラー', 'おうかんすず'];
-// accessory bitmask: 1 collar, 2 bell, 4 bow, 8 hat, 16 crown, 32 thick collar (scarf)
-const ACC_MASK = [0, 1, 3, 4, 8, 16, 5, 9, 33, 18];
+// v39: くびわ・すず・マフラー（首まわりのもの）は廃止。頭のかざり（リボン・ぼうし・おうかん）だけ残す。
+// 抽選の重み表は据え置き（他の項目の乱数をずらさない）で、首もの枠は「なし」に読み替える。
+const ACC_NAMES = ['', '', '', 'リボン', 'ぼうし', 'おうかん', 'リボン', 'ぼうし', '', 'おうかん'];
+// accessory bitmask: 4 bow, 8 hat, 16 crown（1 collar / 2 bell / 32 scarf は使わない）
+const ACC_MASK = [0, 0, 0, 4, 8, 16, 4, 8, 0, 16];
 const ACC_W = [46, 10, 9, 9, 6, 4, 6, 3, 5, 2]; // ぼうし・おうかんは少なめ。半分近くは何もつけない
 const ACC_TOTAL = ACC_W.reduce((a, b) => a + b, 0);
 const ACC_COL = [0xe8453c, 0x3b82f6, 0xf59e0b, 0x10b981, 0xec4899, 0x8b5cf6, 0xf97316, 0x06b6d4, 0x84cc16, 0xef4444, 0x6366f1, 0xfacc15];

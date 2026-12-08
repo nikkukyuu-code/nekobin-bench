@@ -791,7 +791,7 @@ vec3 coat(vec3 p, int part, int pat, int wt, int tip){
       float visor = head ? smoothstep(0.54, 0.46, length(vec2(p.x * 0.85, (p.y - 0.14) * 0.95))) * smoothstep(0.08, 0.32, p.z) : 0.0;
       col = mix(col, C3, visor * 0.14);
       col = mix(col, C2, rimV * 0.9);
-      col = mix(col, C2, neck * 0.9);
+      // v39: 首の帯（首輪に見える）は描かない
       float patchc = body ? ell(p, vec3(0.2, -0.22, 0.5), vec3(0.12, 0.08, 0.2), 0.4) : 0.0;
       col = mix(col, C3, patchc);
       float chestp = body ? ell(p, vec3(-0.14, -0.30, 0.52), vec3(0.14, 0.14, 0.2), 0.3) : 0.0;

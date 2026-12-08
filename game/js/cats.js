@@ -10,9 +10,9 @@ export const COLORS = [
   ['こげちゃ', 0x7a4a2c], ['ブルー', 0x7f8fa6], ['シナモン', 0xc07a4a], ['ミルクティー', 0xd9b48f], ['さくら', 0xf3b6c4],
 ];
 export const PATTERNS = ['無地', 'しま', 'ぶち', 'タキシード', 'みけ', 'ポイント', 'ツートン', 'サビ', 'くつした', 'ハチワレ'];
-export const ACCS = ['', 'くびわ', 'すず', 'リボン', 'ぼうし', 'おうかん', 'リボンくびわ', 'ぼうしくびわ', 'マフラー', 'おうかんすず'];
-// accessory bitmask: 1 collar, 2 bell, 4 bow, 8 hat, 16 crown, 32 thick collar (scarf)
-const ACC_MASK = [0, 1, 3, 4, 8, 16, 5, 9, 33, 18];
+export const ACCS = ['', '', '', 'リボン', 'ぼうし', 'おうかん', 'リボン', 'ぼうし', '', 'おうかん'];
+// accessory bitmask: 4 bow, 8 hat, 16 crown（v39: 首輪・すず・マフラーは廃止）
+const ACC_MASK = [0, 0, 0, 4, 8, 16, 4, 8, 0, 16];
 const SECOND = [0x2b2627, 0x6b4a33, 0xf6f1ea, 0xd27a2e, 0x55565c, 0xa86b3c, 0xe9c58f, 0x3d4250, 0x8b5a3c, 0xbf8f6a];
 const ACC_COL = [0xe8453c, 0x3b82f6, 0xf59e0b, 0x10b981, 0xec4899, 0x8b5cf6, 0xf97316, 0x06b6d4, 0x84cc16, 0xef4444, 0x6366f1, 0xfacc15];
 
@@ -253,8 +253,7 @@ export function makeCatGeometry(lod = 'hi') {
     }
   }
   add(curveFace(new THREE.PlaneGeometry(0.80, 0.78, B.face, B.face)), 5, (g) => g.translate(0, 0.16, 0.74));
-  add(new THREE.TorusGeometry(0.47, 0.065, B.colT, B.colR), 6, (g) => g.rotateX(Math.PI / 2).translate(0, -0.16, 0.02));
-  add(new THREE.SphereGeometry(0.09, B.accW, B.accH), 7, (g) => g.translate(0, -0.28, 0.52));
+  // v39: くびわ（part 6）とすず（part 7）のジオメトリは廃止（首輪に見えて気持ち悪いので）
   for (const s of [-1, 1]) add(new THREE.SphereGeometry(0.13, B.accW, B.accH), 8, (g) => g.scale(1.2, 0.75, 0.5).translate(s * 0.14 + 0.32, 0.68, 0.2));
   add(new THREE.ConeGeometry(0.28, 0.55, B.hat, hi ? 4 : 1), 9, (g) => g.rotateZ(0.2).translate(-0.06, 0.98, 0.02));
   add(new THREE.CylinderGeometry(0.27, 0.22, 0.2, B.crown, 1, true), 10, (g) => g.translate(0, 0.84, 0.02));
