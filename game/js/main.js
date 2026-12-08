@@ -9,7 +9,7 @@ import { DESIGN_N } from './designs.js?v=20261208125643';
 import { pickShowPose, pruneShowPoses, showPoseName, uiLang, evalShowPose, composeShow, showPoseDef, dbg as poseDbg, SHOW_POSE_N } from './showposes.js?v=20261208125643';
 import { kindInfo, makeFaceAtlas, makeCatGeometry, makeCatMaterial, FACES, MOTIONS, POSES, catPose } from './cats.js?v=20261208125643';
 import * as fx from './fx.js?v=20261208125643';
-import { detectDevice, detectDeviceSync, parseDeviceLine, isMobileLike, deviceClass, canRankMode, RANK_LOCK_MSG } from './device.js?v=20261208125643';
+import { detectDevice, detectDeviceSync, parseDeviceLine, friendlyDeviceLabel, isMobileLike, deviceClass, canRankMode, RANK_LOCK_MSG } from './device.js?v=20261208125643';
 import * as rank from './rank.js?v=20261208125643';
 import { createBoost, BOOST_FPS } from './boost.js?v=20261208125643';
 import { createBoostFx } from './boostfx.js?v=20261208125643';
@@ -272,11 +272,12 @@ let physStepMs = 1, lastPaceSent = 0, lastPaceLog = 0, paceLog = [];
 let fpsSamples = 0, fpsSum = 0, deviceName = '判定中…', lastTick = 0, newKindToast = 0;
 function setDeviceName(d) {
   if (!d) return;
-  deviceName = d;
-  const a = $('device-name'); if (a) a.textContent = d;
-  const b = $('rk-device'); if (b) b.textContent = d;
+  deviceName = d; // 登録用は元の文字列のまま
+  const shown = friendlyDeviceLabel(d); // 表示だけ「製品名（型番）」
+  const a = $('device-name'); if (a) a.textContent = shown;
+  const b = $('rk-device'); if (b) b.textContent = shown;
   const c = $('r-device');
-  if (c && (!c.dataset.locked || c.textContent === '判定中…' || c.textContent === '-')) c.textContent = d;
+  if (c && (!c.dataset.locked || c.textContent === '判定中…' || c.textContent === '-')) c.textContent = shown;
 }
 try { setDeviceName(detectDeviceSync()); } catch (_) {}
 detectDevice().then(setDeviceName);
@@ -873,7 +874,7 @@ async function finishRun() {
   setBest(curMode, score);
   fx.whistle(); popBanner('しゅうりょう！', 'end', 1400);
   $('r-score').textContent = score;
-  $('r-kinds').textContent = `${kinds}種（図鑑 ${dexCount}/${DESIGN_N}）`; $('r-fps').textContent = avgFps + ' FPS'; $('r-device').textContent = deviceName; $('r-device').dataset.locked = '1';
+  $('r-kinds').textContent = `${kinds}種（図鑑 ${dexCount}/${DESIGN_N}）`; $('r-fps').textContent = avgFps + ' FPS'; $('r-device').textContent = friendlyDeviceLabel(deviceName); $('r-device').dataset.locked = '1';
   if ($('r-fps-min')) $('r-fps-min').textContent = minFps + ' FPS';
   if ($('r-fps-note')) $('r-fps-note').textContent = curMode === 'pc' ? '画面が20fpsを切らない範囲で、一匹ずつ注いだ数です（最速は約300匹/秒＝約3ミリ秒に1匹）' : '画面が20fpsを切らない範囲で、一匹ずつ注いだ数です（最速は約75匹/秒＝約13ミリ秒に1匹）';
   { const rb = $('r-boost'); if (rb) rb.textContent = boost.maxMult > 1 ? `🔥 ブースト最大 ×${boost.maxMult}` : 'ブーストなし（残り20秒で30fps未満）'; }
@@ -1078,7 +1079,7 @@ async function renderRanking() {
     li.setAttribute('role', 'button');
     li.tabIndex = 0;
     li.setAttribute('aria-expanded', 'false');
-    li.innerHTML = `<span class="rk-no">${medal ? `<span class="rk-medal" aria-hidden="true">${medal}</span>` : ''}<span class="rk-place">${row.rank}位</span></span><span class="rk-who"><b>${esc(row.id === me.id ? me.nickname : row.nickname)}</b><small>${ico} ${esc(row.device || '')}</small></span><span class="rk-score">${row.score}<small>匹</small></span>${det}`;
+    li.innerHTML = `<span class="rk-no">${medal ? `<span class="rk-medal" aria-hidden="true">${medal}</span>` : ''}<span class="rk-place">${row.rank}位</span></span><span class="rk-who"><b>${esc(row.id === me.id ? me.nickname : row.nickname)}</b><small>${ico} ${esc(friendlyDeviceLabel(row.device || ''))}</small></span><span class="rk-score">${row.score}<small>匹</small></span>${det}`;
     const toggle = () => {
       const on = !li.classList.contains('open');
       li.classList.toggle('open', on);
@@ -1095,7 +1096,7 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&
 async function openRanking(mode) {
   rk.mode = mode || curMode; show('screen-ranking');
   $('rk-nick-input').value = rank.rankIdentity().nickname || '';
-  $('rk-device').textContent = deviceName;
+  $('rk-device').textContent = friendlyDeviceLabel(deviceName);
   setRkMsg('');
   const en = await rank.ensurePlayer();
   if (en.ok && en.adjusted) setRkMsg(rank.DUP_MSG, 'ok'); else if (!en.ok) setRkMsg(en.message || rank.FAIL_MSG, 'err');

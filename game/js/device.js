@@ -1,4 +1,6 @@
 // 端末名の自動判定: Android Chrome は UA-CH の model、iPhone は画面サイズから機種系統、PC/Mac は OS + GPU。
+import { friendlyDeviceLabel } from './android-models.js?v=20261208125643';
+export { friendlyDeviceLabel };
 function gpuName() {
   try {
     const c = document.createElement('canvas');
@@ -121,7 +123,8 @@ export async function detectDevice() {
 }
 
 export function parseDeviceLine(s) {
-  const raw = String(s || '').replace(/\s+/g, ' ').trim();
+  // Android の型番は表示のときだけ製品名つき「製品名（型番）」にする（保存データは変えない）
+  const raw = friendlyDeviceLabel(String(s || '')).replace(/\s+/g, ' ').trim();
   const parts = raw.split(' / ').map((x) => x.trim()).filter(Boolean);
   let os = '', browser = '', gpu = '';
   const isOsVer = (p) => /^(iOS|iPadOS|Android|Windows|Mac|Linux|ChromeOS)\b/i.test(p);
