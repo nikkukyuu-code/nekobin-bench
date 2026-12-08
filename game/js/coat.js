@@ -92,6 +92,8 @@ vec3 coat(vec3 p, int part, int pat, int wt, int tip){
   float sc = vDes.x, am = vDes.y, sd = vDes.z, f = 1.0 / sc;
   bool head = part == 1, ear = part == 2, tail = part == 3, paw = part == 4, body = part == 0;
   float fz = head ? fzone(p) : 0.0;
+  // v39: ぶち系用の広い顔ゾーン（目・ほっぺまで）。片目だけ黒いブチ＝こわい、を防ぐ
+  float fzW = head ? smoothstep(-0.05, 0.30, p.z) * (1.0 - smoothstep(0.80, 1.05, length(vec2(p.x / 0.66, (p.y - 0.12) / 0.44)))) : 0.0;
   vec3 W = vec3(0.97, 0.95, 0.92);
   vec3 col = C1;
   float tl = tail ? clamp((-p.z - 0.45) / 0.62, 0.0, 1.0) : 0.0;
@@ -142,7 +144,7 @@ vec3 coat(vec3 p, int part, int pat, int wt, int tip){
   }
   else if (pat == 5) { // ティックド（アビシニアン風）
     float t = noise(p * 24.0);
-    col = mix(C1, C2, smoothstep(0.35, 0.80, t) * 0.38 * (0.7 + am * 0.6));
+    col = mix(C1, C2, smoothstep(0.35, 0.80, t) * 0.16 * (0.7 + am * 0.6)); // v39: ざらざら感を弱める
     col = mix(col, C2, 0.38 * smoothstep(-0.1, 0.5, p.y) * am * (head ? 0.5 : 1.0));
     col = mix(col, C3, light * 0.85);
     if (ear) col = mix(col, C2, 0.55);
@@ -177,7 +179,7 @@ vec3 coat(vec3 p, int part, int pat, int wt, int tip){
     vec3 q = p * 2.1 * f + sd * 17.0;
     float a = fbm2(q) + 0.22 * smoothstep(-0.3, 0.45, p.y) - 0.14;
     float b = fbm2(q * 0.95 + vec3(5.2, 1.3, 7.7)) + 0.22 * smoothstep(-0.3, 0.45, p.y) - 0.14;
-    a -= fz * 0.45 + chest * 0.3 + (paw ? 0.5 : 0.0) + belly * 0.4; b -= fz * 0.45 + chest * 0.3 + (paw ? 0.5 : 0.0) + belly * 0.4;
+    a -= max(fz * 1.3, fzW * 0.9) + chest * 0.3 + (paw ? 0.5 : 0.0) + belly * 0.4; b -= max(fz * 1.3, fzW * 0.9) + chest * 0.3 + (paw ? 0.5 : 0.0) + belly * 0.4; // v39: 目にかかる片側だけのブチを無くす
     if (tail) { a += 0.28; b += 0.12; }
     float mo = smoothstep(0.50, 0.55, a);
     float mb = smoothstep(0.52, 0.57, b) * (1.0 - mo);
@@ -185,15 +187,16 @@ vec3 coat(vec3 p, int part, int pat, int wt, int tip){
     if (ear) col = (p.x * (sd > 0.5 ? 1.0 : -1.0) > 0.0) ? C1 : C2;
   }
   else if (pat == 9) { // サビ（べっ甲）
-    float n1 = noise(p * 5.0 * f + sd * 13.0), n3 = noise(p * 2.4 * f + 9.0), n2 = noise(p * 11.0 * f + 3.3);
-    float dk = smoothstep(0.46, 0.60, n1 * 0.6 + n3 * 0.4) * (1.0 - fz * 0.55);
-    col = mix(C1, C2, dk * (0.6 + 0.35 * am));
-    col = mix(col, C3, smoothstep(0.64, 0.76, n2) * 0.5 * (1.0 - dk));
+    // v39: 細かいまだらは「汚れ」に見えるので、大きくなめらかなパッチ＋明るい顔に
+    float n1 = noise(p * 2.6 * f + sd * 13.0), n3 = noise(p * 1.5 * f + 9.0);
+    float dk = smoothstep(0.48, 0.56, n1 * 0.6 + n3 * 0.4) * (1.0 - max(fz, fzW)) * (1.0 - chest * 0.6);
+    col = mix(C1, C2, dk * (0.55 + 0.3 * am));
+    col = mix(col, C3, max(muz, chin * 0.8) * 0.6);
     if (ear) col = mix(C1, C2, step(0.0, p.x * (sd > 0.5 ? 1.0 : -1.0)));
   }
   else if (pat == 10) { // ポイント（シャム系）
     float pm = 0.0;
-    if (head) pm = smoothstep(0.58, 0.26, length(vec2(p.x, (p.y - 0.08) * 0.9))) * smoothstep(0.02, 0.35, p.z);
+    if (head) pm = smoothstep(0.40, 0.12, length((p - vec3(0.0, 0.0, 0.50)) * vec3(1.0, 1.3, 0.8))) * 0.7; // v39: 目のまわりは暗くしない（鼻先だけ）
     else if (ear) pm = 1.0;
     else if (paw) pm = smoothstep(-0.52, -0.66, p.y) * 0.0 + 1.0;
     else if (tail) pm = smoothstep(0.0, 0.30, tl) * 0.85 + 0.15;
@@ -215,7 +218,6 @@ vec3 coat(vec3 p, int part, int pat, int wt, int tip){
     if (ear) col = mix(C1, C3, 0.2);
     if (tail) col = mix(C1, C2, 0.35 * (1.0 - tl));
     if (paw) col = mix(C2, C1, 0.25);
-    col *= 0.96 + 0.07 * noise(p * 26.0);
   }
   else if (pat == 12) { // ハチワレ（白黒系）
     col = mix(C1, C2, light * 0.3 * 0.0);
@@ -229,7 +231,7 @@ vec3 coat(vec3 p, int part, int pat, int wt, int tip){
     float band = body ? smoothstep(0.08, -0.04, p.y) * smoothstep(-0.34, -0.22, p.y) : 0.0;
     float legs = paw ? 1.0 : 0.0;
     float nose = head ? ell(p, vec3(0.0, 0.05, 0.72), vec3(0.09, 0.07, 0.2), 0.5) : 0.0;
-    float m = max(max(eyeP, band), max(legs, max(ear ? 1.0 : 0.0, nose * 0.0)));
+    float m = max(max(eyeP * 0.0, band), max(legs, max(ear ? 1.0 : 0.0, nose * 0.0))); // v39: 目のまわりの黒は気持ち悪いので無し
     col = mix(col, C1, m);
     if (tail) col = C3;
   }
@@ -246,9 +248,8 @@ vec3 coat(vec3 p, int part, int pat, int wt, int tip){
   }
   else if (pat == 22) { // アライグマ／タヌキ
     col = C1;
-    float eyeb = head ? max(ell(vec3(abs(p.x), p.y, p.z), vec3(0.21, 0.19, 0.58), vec3(0.20, 0.125, 0.5), 0.45), ell(p, vec3(0.0, 0.2, 0.62), vec3(0.26, 0.05, 0.4), 0.6)) * smoothstep(0.3, 0.44, p.z) : 0.0;
+    float eyeb = head ? ell(vec3(abs(p.x), p.y, p.z), vec3(0.36, 0.02, 0.42), vec3(0.15, 0.11, 0.4), 0.8) * 0.7 : 0.0; // v39: 目をおおうマスク→ほっぺの丸いもように
     col = mix(col, C3, light * 0.85);
-    if (head) col = mix(col, C3, ell(vec3(abs(p.x), p.y, p.z), vec3(0.2, 0.40, 0.55), vec3(0.17, 0.05, 0.3), 0.6) * 0.8);
     col = mix(col, C2, eyeb);
     if (paw) col = C2;
     if (ear) col = mix(C2, C3, 0.0);
@@ -269,7 +270,7 @@ vec3 coat(vec3 p, int part, int pat, int wt, int tip){
   else if (pat == 24) { // ウシ
     vec3 q = p * 2.1 * f + sd * 19.0;
     float a = fbm2(q) - 0.10 * (head ? 1.0 : 0.0);
-    a -= fz * 0.5 + (paw ? 0.25 : 0.0) + belly * 0.25;
+    a -= max(fz * 1.2, fzW * 0.9) + (paw ? 0.25 : 0.0) + belly * 0.25;
     float m = smoothstep(0.505, 0.525, a);
     float m2 = smoothstep(0.58, 0.6, fbm2(q * 1.3 + 4.4)) * (1.0 - m) * (1.0 - fz);
     col = C3; col = mix(col, C1, m); col = mix(col, C2, m2 * 0.9);
@@ -278,7 +279,7 @@ vec3 coat(vec3 p, int part, int pat, int wt, int tip){
   }
   else if (pat == 25) { // ブタ
     vec3 q = p * 2.0 * f + sd * 21.0;
-    float m = smoothstep(0.53, 0.58, fbm2(q)) * (1.0 - fz * 0.8) * (am > 0.5 ? 1.0 : 0.55);
+    float m = smoothstep(0.53, 0.58, fbm2(q)) * (1.0 - max(fz, fzW)) * (am > 0.5 ? 1.0 : 0.55);
     col = mix(C1, C2, m);
     col = mix(col, C3, muz * 0.9);
     if (ear) col = mix(C1, C2, 0.35);
@@ -290,7 +291,7 @@ vec3 coat(vec3 p, int part, int pat, int wt, int tip){
     float curl = smoothstep(0.1, 0.40, cc.x);
     col = C1 * (0.90 + 0.12 * curl);
     float faceM = head ? smoothstep(0.58, 0.34, length(vec2(p.x * 0.95, (p.y - 0.0) * 0.95))) * smoothstep(0.12, 0.34, p.z) : 0.0;
-    vec3 skin = mix(C2, C1, 0.12);
+    vec3 skin = mix(C2, C1, 0.55); // v39: 顔を暗くしすぎない
     col = mix(col, skin, faceM);
     if (paw) col = skin;
     if (ear) col = mix(skin, vec3(1.0, 0.76, 0.78), 0.0);
@@ -332,6 +333,7 @@ vec3 coat(vec3 p, int part, int pat, int wt, int tip){
     vec3 c = cell3(p * 3.0 * f + sd * 7.0);
     float edge = c.y - c.x;
     float m = smoothstep(0.05 + 0.04 * (1.0 - am), 0.13, edge);
+    if (head) m *= smoothstep(0.32, 0.50, p.y) * (1.0 - fz); // v39: 顔に網目をかけない
     vec3 pch = mix(C2, C2 * 0.82, hsh(vec3(c.z * 91.0)));
     col = mix(C1, pch, m);
     col = mix(col, C3, max(muz, 0.0) * 0.9);
@@ -341,10 +343,13 @@ vec3 coat(vec3 p, int part, int pat, int wt, int tip){
     if (tail) col = mix(col, C2, smoothstep(0.7, 0.95, tl));
   }
   else if (pat == 30) { // 水玉どうぶつ（ダルメシアンなど）
-    vec3 c = cell3(p * 4.8 * f + sd * 11.0);
-    float rad = 0.12 + 0.14 * hsh(vec3(c.z * 55.0, 1.0, 2.0)) * (0.8 + 0.4 * am);
-    float m = smoothstep(rad, rad - 0.06, c.x) * step(0.22 - am * 0.15, c.z);
-    m *= 1.0 - fz * 0.95;
+    // v39: 小さな点々は「ぶつぶつ」に見えるので、大きめの丸を少なく。顔には置かない
+    vec3 c = cell3(p * 3.3 * f + sd * 11.0);
+    float rad = 0.17 + 0.10 * hsh(vec3(c.z * 55.0, 1.0, 2.0)) * (0.8 + 0.4 * am);
+    float m = smoothstep(rad, rad - 0.05, c.x) * step(0.30 - am * 0.15, c.z);
+    m *= 1.0 - fz;
+    if (head) m *= smoothstep(0.36, 0.52, p.y);
+    if (paw) m = 0.0;
     col = mix(C1, C2, m * 0.95);
     col = mix(col, C3, max(light * 0.6, belly * 0.5));
     if (ear) col = mix(C1, C2, 0.5);
@@ -354,10 +359,10 @@ vec3 coat(vec3 p, int part, int pat, int wt, int tip){
     vec3 c = cell3(p * 2.7 * f + sd * 13.0);
     float r0 = 0.34;
     float ring = smoothstep(r0 - 0.23, r0 - 0.13, c.x) * smoothstep(r0 + 0.07, r0 - 0.01, c.x);
-    ring *= smoothstep(0.12, 0.30, noise(p * 6.0 + c.z * 9.0) + 0.25 * am);
+    ring *= 0.75 + 0.25 * am;
     float fill = smoothstep(r0 - 0.1, r0 - 0.22, c.x) * 0.30;
     float m = ring;
-    if (head || paw || ear) { vec3 c2 = cell3(p * 7.5 * f + sd * 5.0); m = smoothstep(0.14, 0.08, c2.x) * 0.95; fill = 0.0; }
+    if (head || paw || ear) { vec3 c2 = cell3(p * 4.2 * f + sd * 5.0); m = smoothstep(0.20, 0.13, c2.x) * 0.85 * (head ? smoothstep(0.38, 0.55, p.y) : 0.0); fill = 0.0; } // v39: 顔・足の細かい点を無くす
     m *= 1.0 - fz;
     col = mix(C1, C2, fill * (body || tail ? 1.0 : 0.0) * (1.0 - fz));
     col = mix(col, C2, m);
@@ -384,11 +389,10 @@ vec3 coat(vec3 p, int part, int pat, int wt, int tip){
     if (ear) col = mix(C1, C3, 0.2);
   }
   else if (pat == 36) { // ハスキー
-    float cap = head ? smoothstep(0.36, 0.46, p.y + (noise(p * 4.0) - 0.5) * 0.06) : 0.0;
+    float cap = head ? smoothstep(0.34, 0.56, p.y) : 0.0;
     float faceM = head ? smoothstep(0.02, -0.06, p.y - 0.34 + abs(p.x) * 0.5) * smoothstep(0.15, 0.40, p.z) : 0.0;
     col = mix(C1, C3, max(max(faceM, muz), max(chest, belly)));
     if (head) col = mix(col, C2, cap * (1.0 - faceM));
-    if (head) col = mix(col, C2, ell(vec3(abs(p.x), p.y, p.z), vec3(0.17, 0.37, 0.55), vec3(0.07, 0.05, 0.3), 0.5) * 0.9);
     if (ear) col = C2;
     if (paw) col = mix(C3, C1, 0.15);
     if (tail) col = mix(C1, C3, smoothstep(0.78, 0.95, tl));
@@ -416,12 +420,12 @@ vec3 coat(vec3 p, int part, int pat, int wt, int tip){
     if (ear) col = mix(C1, C2, 0.3);
   }
   else if (pat == 39) { // ハリネズミ
-    float spk = noise(p * vec3(38.0, 30.0, 38.0));
+    float spk = noise(p * vec3(15.0, 12.0, 15.0));
     float hair = smoothstep(0.55, 0.30, p.y + (head ? 0.0 : 0.1) - (head ? 0.0 : 0.0));
     float faceM = head ? smoothstep(0.55, 0.30, length(vec2(p.x * 0.9, p.y + 0.02 - 0.0))) * smoothstep(0.1, 0.34, p.z) : 0.0;
     float spikeZone = body ? smoothstep(-0.55, -0.1, p.y) * (1.0 - chest * 0.9) : (head ? (1.0 - faceM) * smoothstep(0.20, 0.55, p.y) : 0.0);
     col = mix(C2, C1, spikeZone);
-    col *= mix(1.0, 0.76 + 0.46 * spk, spikeZone);
+    col *= mix(1.0, 0.90 + 0.18 * spk, spikeZone);
     if (head) col = mix(col, C3, faceM * 0.4);
     if (ear) col = mix(C1, C2, 0.5);
     if (paw) col = C2;
@@ -431,10 +435,10 @@ vec3 coat(vec3 p, int part, int pat, int wt, int tip){
     col = C1;
     float wbelly = body ? smoothstep(-0.18, -0.42, p.y) : 0.0;
     float patchE = head ? ell(vec3(abs(p.x), p.y, p.z), vec3(0.40, 0.36, 0.42), vec3(0.15, 0.07, 0.3), 0.5) : 0.0;
-    float jaw = head ? smoothstep(0.02, -0.10, p.y) * smoothstep(0.12, 0.4, p.z) * smoothstep(0.52, 0.30, abs(p.x)) : 0.0;
+    float jaw = head ? smoothstep(0.16, -0.04, p.y) * smoothstep(0.02, 0.36, p.z) : 0.0; // v39: 顔の下半分を明るく
     float sadl = body ? ell(vec3(abs(p.x), p.y, p.z), vec3(0.15, 0.10, -0.38), vec3(0.28, 0.25, 0.18), 0.6) : 0.0;
     col = mix(col, C2, sadl * 0.7);
-    col = mix(col, C3, max(max(wbelly, chest * 0.7), max(patchE, jaw)));
+    col = mix(col, C3, max(max(wbelly, chest * 0.7), max(patchE * 0.0, jaw))); // v39: 目の横の白斑は無し
     if (paw) col = mix(C1, C3, 0.0);
     if (tail) col = mix(C1, C3, smoothstep(0.1, 0.0, tl) * 0.0 + (tl > 0.5 ? 0.0 : 0.0));
     if (ear) col = C1;
@@ -452,7 +456,7 @@ vec3 coat(vec3 p, int part, int pat, int wt, int tip){
   }
   else if (pat == 44) { // ツノメドリ／オオハシ
     col = C1;
-    float faceD = head ? smoothstep(0.50, 0.34, length(vec2(p.x * 0.8, (p.y - 0.12) * 0.9))) * smoothstep(0.12, 0.36, p.z) : 0.0;
+    float faceD = head ? max(smoothstep(0.76, 0.30, length(vec2(p.x * 0.8, (p.y - 0.10) * 0.9))) * smoothstep(0.0, 0.36, p.z), smoothstep(0.30, 0.0, p.y)) : 0.0; // v39: フードのふちをやわらかく
     float beak = head ? ell(p, vec3(0.0, 0.03, 0.56), vec3(0.24, 0.17, 0.3), 0.5) : 0.0;
     float bw = body ? max(chest, belly) : 0.0;
     col = mix(col, C3, max(faceD, bw));
@@ -475,14 +479,12 @@ vec3 coat(vec3 p, int part, int pat, int wt, int tip){
     float sc2 = 0.5 + 0.5 * sin(p.y * 40.0 + abs(p.x) * 3.0);
     if (body) col = mix(col, C2, smoothstep(0.7, 0.9, sc2) * 0.25);
     if (tail) {
-      vec3 c = cell3(p * 6.0 * f + sd * 5.0);
-      float eye = smoothstep(0.30, 0.22, c.x);
-      col = mix(C1, C3, eye);
-      col = mix(col, C2, smoothstep(0.15, 0.10, c.x) );
-      col = mix(col, C1 * 0.7, smoothstep(0.05, 0.0, c.x) * 0.0);
+      // v39: 目玉もようは無し。先にむかって金色のグラデーション
+      col = mix(C1, C2, smoothstep(0.1, 0.6, tl) * 0.6);
+      col = mix(col, C3, smoothstep(0.70, 0.95, tl));
     }
     col = mix(col, C3, light * 0.0);
-    if (head) col = mix(C2, C1, smoothstep(0.1, -0.3, p.y) * 0.4);
+    if (head) col = mix(mix(C1, C2, smoothstep(0.45, 0.75, p.y) * 0.5), mix(C1, vec3(1.0), 0.55), max(muz, fz) * 0.85); // v39: 顔を明るく
     if (ear) col = C3;
     if (paw) col = C3;
     if (head) col = mix(col, C3, muz * 0.35);
@@ -500,12 +502,11 @@ vec3 coat(vec3 p, int part, int pat, int wt, int tip){
   }
   else if (pat == 48) { // フクロウ
     col = C1;
-    float disc = head ? smoothstep(0.55, 0.40, length(vec2(p.x * 0.85, (p.y - 0.14) * 0.95))) * smoothstep(0.10, 0.34, p.z) : 0.0;
+    float disc = head ? smoothstep(0.62, 0.34, length(vec2(p.x * 0.85, (p.y - 0.14) * 0.95))) * smoothstep(0.10, 0.34, p.z) : 0.0;
     float rim = head ? smoothstep(0.03, 0.0, abs(length(vec2(p.x * 0.85, (p.y - 0.14) * 0.95)) - 0.50)) * smoothstep(0.10, 0.34, p.z) : 0.0;
     float chev = body ? (smoothstep(0.62, 0.8, 0.5 + 0.5 * sin(p.y * 34.0 + abs(p.x) * 11.0))) * chest : 0.0;
     col = mix(col, C3, max(disc * 0.9, chest * 0.9 + belly * 0.9));
-    col = mix(col, C2, max(rim * 0.8, chev * 0.7));
-    if (body) { vec3 c = cell3(p * 7.0); col = mix(col, C3, smoothstep(0.18, 0.1, c.x) * 0.5 * (1.0 - chest) * smoothstep(-0.3, 0.0, p.y)); }
+    col = mix(col, C2, max(rim * 0.0, chev * 0.5)); // v39: 顔のふちどり（フード）を無くす
     if (ear) col = C2;
     if (paw) col = mix(C1, C2, 0.4);
     if (tail) col = mix(C1, C2, smoothstep(0.5, 0.65, 0.5 + 0.5 * sin(tl * 22.0)) * 0.7);
@@ -530,12 +531,11 @@ vec3 coat(vec3 p, int part, int pat, int wt, int tip){
   else if (pat == 52) { // てんとう虫
     col = C1;
     vec3 c = cell3(p * 3.0 * f + sd * 3.0);
-    float dots = smoothstep(0.30, 0.22, c.x) * step(0.45 - am * 0.2, c.z) * (body ? smoothstep(-0.55, -0.12, p.y) : (head ? smoothstep(0.35, 0.55, p.y) : 0.0));
+    float dots = smoothstep(0.30, 0.22, c.x) * step(0.45 - am * 0.2, c.z) * (body ? smoothstep(-0.55, -0.12, p.y) : 0.0); // v39: 頭には点を置かない
     float faceC = head ? smoothstep(0.48, 0.34, length(vec2(p.x * 0.85, (p.y - 0.05) * 0.9))) * smoothstep(0.1, 0.34, p.z) : 0.0;
     col = mix(col, C2, dots * (1.0 - fz));
     col = mix(col, C3, faceC * 0.95);
     if (body) col = mix(col, C3, belly * 0.8);
-    if (body) col = mix(col, C2, smoothstep(0.045, 0.02, abs(p.x)) * smoothstep(-0.2, 0.05, p.y));
     if (ear) col = C2;
     if (paw) col = C2;
     if (tail) col = mix(C1, C2, 0.0);
@@ -574,8 +574,8 @@ vec3 coat(vec3 p, int part, int pat, int wt, int tip){
     float g = smoothstep(0.35, -0.65, p.y);
     col = mix(C1, C2, g * 0.9);
     float sh = smoothstep(0.0, 0.55, c.x);
-    col *= 1.07 - 0.20 * sh;
-    col = mix(col, C3, smoothstep(0.30, 0.05, c.x) * 0.16);
+    col *= 1.03 - 0.07 * sh;
+    col = mix(col, C3, smoothstep(0.30, 0.05, c.x) * 0.08);
     if (ear) col = mix(C1, C2, 0.6);
     if (tail) col = mix(C2, C3, smoothstep(0.3, 1.0, tl) * 0.6);
     if (paw) col = mix(C2, C3, 0.4);
@@ -607,11 +607,11 @@ vec3 coat(vec3 p, int part, int pat, int wt, int tip){
     float cleanF = 1.0;
     float m = 0.0; vec3 mc = C2; col = C1;
     if (pat == 70) { // 水玉
-      float R = 0.12 + 0.26 * am;
+      float R = 0.17 + 0.21 * am; // v39: 小さすぎる点（ゴミに見える）を無くす
       vec3 q3 = p * 3.4 * f;
       float d1 = length(fract(q3) - 0.5), d2 = length(fract(q3 + 0.5) - 0.5);
       col = mix(col, C2, smoothstep(R, R - 0.05, d1) * cleanF);
-      col = mix(col, C3, smoothstep(R * 0.62, R * 0.62 - 0.05, d2) * cleanF);
+      col = mix(col, C3, smoothstep(R * 0.72, R * 0.72 - 0.05, d2) * cleanF);
     }
     else if (pat == 71) { // ボーダー
       float t = fract(p.y * 3.2 * f);
@@ -680,7 +680,7 @@ vec3 coat(vec3 p, int part, int pat, int wt, int tip){
       vec2 q = uv * 0.8;
       float a = abs(fract(q.x) - 0.5), b = abs(fract(q.x * 0.5 + q.y * 0.866 + 0.25) - 0.5), c = abs(fract(q.x * 0.5 - q.y * 0.866 + 0.25) - 0.5);
       float l = min(min(a, b), c);
-      float ln = smoothstep(0.035, 0.012, l) * 0.8;
+      float ln = smoothstep(0.05, 0.025, l) * 0.55; // v39: 細い赤線は血管っぽいので太く淡く
       vec2 w = fract(q * vec2(1.0, 1.0)) - 0.5;
       float tri = step(0.0, sin(q.x * 3.1416 * 2.0) * sin((q.x * 0.5 + q.y * 0.866) * 3.1416 * 2.0) * sin((q.x * 0.5 - q.y * 0.866) * 3.1416 * 2.0));
       col = mix(C1, C3, tri * 0.35 * cleanF);
@@ -711,8 +711,8 @@ vec3 coat(vec3 p, int part, int pat, int wt, int tip){
       col = mix(col, C3, smoothstep(0.16, 0.2, t) * (1.0 - smoothstep(0.24, 0.28, t)) * cleanF * 0.9);
     }
     else if (pat == 84) { // 紙ふぶき
-      vec3 c = cell3(p * 6.2 * f + sd * 9.0);
-      float rad = 0.15 + 0.10 * hsh(vec3(c.z * 33.0, 1.0, 0.0));
+      vec3 c = cell3(p * 4.6 * f + sd * 9.0);
+      float rad = 0.19 + 0.08 * hsh(vec3(c.z * 33.0, 1.0, 0.0)); // v39: 大きめの紙ふぶき
       float on = smoothstep(rad, rad - 0.05, c.x) * step(0.04, c.z);
       float k = fract(c.z * 7.31);
       vec3 cc = k < 0.34 ? C2 : (k < 0.67 ? C3 : srgbLin(mix(vec3(1.0), hueRGB(fract(c.z * 3.7)), 0.5)));
@@ -726,16 +726,16 @@ vec3 coat(vec3 p, int part, int pat, int wt, int tip){
       col = mix(col, C3, smoothstep(0.92, 0.98, s) * cleanF * 0.9);
     }
     else if (pat == 86) { // 七宝
-      vec2 q = uv * 0.9; vec2 fq = fract(q); vec2 iq = floor(q);
+      vec2 q = uv * 0.7; vec2 fq = fract(q); vec2 iq = floor(q);
       float ring = 0.0;
-      for (int k = 0; k < 4; k++) { vec2 o = vec2(mod(float(k), 2.0), floor(float(k) * 0.5)); float d = length(fq - o); ring = max(ring, smoothstep(0.045, 0.012, abs(d - 0.7071))); }
+      for (int k = 0; k < 4; k++) { vec2 o = vec2(mod(float(k), 2.0), floor(float(k) * 0.5)); float d = length(fq - o); ring = max(ring, smoothstep(0.06, 0.03, abs(d - 0.7071)) * 0.8); }
       col = mix(C1, C2, ring * cleanF);
       float fill = smoothstep(0.30, 0.25, length(fq - 0.5));
       col = mix(col, C3, fill * 0.7 * cleanF);
     }
     if (paw && pat != 85) col = mix(col, C1, 0.7);
     if (ear) col = mix(col, C1, 0.15);
-    vec3 fbs = lum3(C1) < 0.1 ? mix(C1, C2, 0.55) : C1;
+    vec3 fbs = lum3(C1) < 0.1 ? mix(C1, C2, 0.55) : (lum3(C2) > lum3(C1) ? C2 : C1); // v39: 顔は明るいほうの色
     col = mix(col, fbs, fz * 0.94);
   }
   // ================= SF =================
@@ -749,8 +749,9 @@ vec3 coat(vec3 p, int part, int pat, int wt, int tip){
       float ln = smoothstep(0.045, 0.015, min(abs(fract(uv.x * 0.8) - 0.0), abs(fract(uv.x * 0.8) - 1.0)) ) + smoothstep(0.045, 0.015, abs(fract(uv.y * 0.8)));
       ln = clamp(ln, 0.0, 1.0);
       vec2 cc = fract(uv * 0.8); float rv = smoothstep(0.075, 0.04, length(cc - vec2(0.15, 0.15)));
-      col = mix(col, C2, ln * 0.85 * cleanF);
-      col = mix(col, C2 * 0.8, rv * cleanF);
+      float hs = head ? 0.0 : 1.0; // v39: 顔・頭のつなぎ目（傷あとに見える）は無し
+      col = mix(col, C2, ln * 0.6 * hs);
+      col = mix(col, C2 * 0.85, rv * hs);
       float led = body ? ell(p, vec3(0.0, -0.18, 0.5), vec3(0.09, 0.09, 0.2), 0.4) : 0.0;
       col = mix(col, C3, led); gEm += C3 * led * 0.9;
       if (ear) col = mix(C1, C2, 0.35);
@@ -762,12 +763,12 @@ vec3 coat(vec3 p, int part, int pat, int wt, int tip){
       vec2 q = uv * 0.9; vec2 id = floor(q); vec2 g = fract(q) - 0.5;
       float gl = smoothstep(0.03, 0.008, abs(g.x)) + smoothstep(0.03, 0.008, abs(g.y));
       float r = hsh(vec3(id, 5.0));
-      float hl = smoothstep(0.045, 0.012, abs(g.y)) * step(r, 0.30) * step(abs(g.x), 0.5);
-      float vl = smoothstep(0.045, 0.012, abs(g.x)) * step(0.30, r) * step(r, 0.55) * step(abs(g.y), 0.5);
+      float hl = smoothstep(0.07, 0.035, abs(g.y)) * step(r, 0.30) * step(abs(g.x), 0.5);
+      float vl = smoothstep(0.07, 0.035, abs(g.x)) * step(0.30, r) * step(r, 0.55) * step(abs(g.y), 0.5);
       float node = smoothstep(0.10, 0.06, length(g)) * step(0.35, hsh(vec3(id, 9.0)));
       float pulse = 0.7 + 0.3 * sin(uTime * 2.0 + r * 20.0);
-      col = mix(col, C2, clamp(gl, 0.0, 1.0) * 0.28);
-      col = mix(col, C2, clamp(hl + vl, 0.0, 1.0) * 0.9);
+      float hs = head ? 0.0 : 1.0; gl *= hs * 0.0; hl *= hs; vl *= hs; node *= head ? 0.0 : 1.0; // v39: 細い線は傷あとに見えるので頭には無し・グリッド線も無し
+      col = mix(col, C2, clamp(hl + vl, 0.0, 1.0) * 0.85);
       col = mix(col, C3, node);
       gEm += (C2 * (clamp(gl, 0.0, 1.0) * 0.10 + clamp(hl + vl, 0.0, 1.0) * 0.55) + C3 * node * 0.8) * pulse;
       if (ear || paw) col = mix(C1, C2, 0.3);
@@ -801,13 +802,13 @@ vec3 coat(vec3 p, int part, int pat, int wt, int tip){
       if (tail) col = mix(C1, C2, smoothstep(0.55, 0.7, 0.5 + 0.5 * sin(tl * 18.0)) * 0.8);
     }
     else if (pat == 104) { // メカブロック
-      vec3 q3 = p * 2.3 * f + 50.0;
+      vec3 q3 = p * 1.7 * f + 50.0;
       vec3 id = floor(q3); vec3 fr = fract(q3);
       float r = hsh(id + sd * 11.0);
       vec3 c = r < 0.62 ? C1 : (r < 0.82 ? C2 : C3);
       float edge = min(min(min(fr.x, 1.0 - fr.x), min(fr.y, 1.0 - fr.y)), min(fr.z, 1.0 - fr.z));
       c *= 0.78 + 0.22 * smoothstep(0.0, 0.07, edge);
-      col = mix(C1, c, cleanF);
+      col = mix(C1, c, (head || ear) ? 0.0 : 1.0); // v39: 顔・頭はブロックで割らない（左右非対称がこわい）
       gMetal = 0.4;
       if (head) { float vf = smoothstep(0.03, 0.0, abs(p.y - 0.62 - (-abs(p.x)) * 0.0 - (0.0)) ) * 0.0; float V = smoothstep(0.04, 0.012, abs(p.y - (0.52 + abs(p.x) * 0.9))) * smoothstep(0.35, 0.28, abs(p.x)) * smoothstep(0.1, 0.3, p.z); col = mix(col, C3, V); }
       if (ear) col = mix(C2, C3, 0.0);
@@ -867,7 +868,7 @@ vec3 coat(vec3 p, int part, int pat, int wt, int tip){
       if (ear) col = mix(C1, C2, 0.3);
       if (paw) col = mix(C1, C3, 0.2);
     }
-    { vec3 fbs = lum3(C1) < 0.1 ? mix(C1, mix(C2, C3, 0.4), 0.2) : C1; col = mix(col, fbs, fz * 0.9); gEm *= 1.0 - fz * 0.9; }
+    { vec3 fbs = lum3(C1) < 0.1 ? mix(C1, C2, 0.62) : C1; col = mix(col, fbs, fz * 0.92); gEm *= 1.0 - fz * 0.9; } // v39: 暗い色の子も顔は明るく
   }
   // ---------- 共通：白斑・しっぽ先 ----------
   if (pat <= 12) {

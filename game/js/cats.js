@@ -562,7 +562,7 @@ void main(){
   vec3 n = normalize(vN); vec3 v = normalize(vView);
   vec3 nW = normalize(vNW);
   if (pat == 106 && part <= 4) { float fzz = part == 1 ? fzone(p) : 0.0; float ph = dot(n, v) * 1.3 + p.y * 0.6 + p.x * 0.3 + uTime * 0.04; vec3 ir = mix(vC2, vC3, 0.5 + 0.5 * sin(ph * 6.2832)); ir = mix(ir, srgbLin(mix(vec3(1.0), hueRGB(fract(ph * 0.55)), 0.40)), 0.5); col = mix(vC1, ir, 0.7 * (1.0 - fzz * 0.9)); }
-  if (uQ > 2.5 && part <= 4) { vec3 fn = vec3(noise(vObj * 31.0 + 1.7), noise(vObj * 38.0), noise(vObj * 27.0 + 4.1)) - 0.5; n = normalize(n + fn * 0.20); }
+  if (uQ > 2.5 && part <= 4) { vec3 fn = vec3(noise(vObj * 31.0 + 1.7), noise(vObj * 38.0), noise(vObj * 27.0 + 4.1)) - 0.5; n = normalize(n + fn * 0.07); /* v39: 0.20→0.07 ざらざら（汚れ）に見える毛なみノイズを弱める */ }
   vec3 L = normalize(vec3(0.4, 0.9, 0.55));
   float ndl = dot(n, L);
   float wrap = max(ndl * 0.55 + 0.45, 0.0);
